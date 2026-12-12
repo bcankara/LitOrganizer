@@ -28,8 +28,11 @@
 - Launchers only store the requirements hash after `pip install -r requirements.txt` succeeded, so failed upgrades are retried.
 - Follow-up: Flask 3.x and a newer Docker base image (`python:3.12-slim-bookworm`) are not yet tested.
 
+### Offline interface
+- Socket.IO client 4.7.4, Tailwind 3.4.17 and the fonts are bundled in `modules/web/static/vendor` (licenses included); the interface no longer loads anything from the internet. Only metadata and Gemini lookups need a connection.
+- The app now opens and prints `http://127.0.0.1:<port>`; `localhost` could resolve to IPv6 where the server does not listen.
+
 ### Known follow-ups
-- Socket.IO, Tailwind and fonts are still loaded from CDNs (offline use shows an unstyled page).
 - Output stays in the input folder; the `./processed` volume in `docker-compose.yml` is unused.
 
 ### Internal

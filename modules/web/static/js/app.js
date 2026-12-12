@@ -24,8 +24,8 @@ function showPageBanner(id, message, kind) {
     return el;
 }
 
-// The Socket.IO client is loaded from a CDN. When it cannot be loaded (offline,
-// blocked) show a clear message and use an inert stand-in so the rest of the
+// The Socket.IO client is bundled (static/vendor/socket.io). If it still cannot be
+// loaded (e.g. a broken install) show a clear message and use an inert stand-in so the rest of the
 // script keeps working.
 let socket;
 if (typeof io === 'undefined') {
@@ -41,9 +41,9 @@ if (typeof io === 'undefined') {
 function showSocketUnavailable() {
     showPageBanner(
         'socketio-missing-banner',
-        'The browser could not load the Socket.IO client (cdn.socket.io is unreachable or blocked), ' +
-        'so live progress, processing and search are unavailable. Check your internet connection or ' +
-        'content blocker and reload the page.',
+        'The browser could not load the bundled Socket.IO client (static/vendor/socket.io/socket.io.min.js), ' +
+        'so live progress, processing and search are unavailable. Reload the page; if it persists, ' +
+        'reinstall LitOrganizer.',
         'error'
     );
 }

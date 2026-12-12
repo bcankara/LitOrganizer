@@ -1249,20 +1249,27 @@ def launch_web(logger: Optional[logging.Logger] = None, port: int = 5000):
     
     app, socketio = create_app()
     
+    host = os.environ.get('LITORGANIZER_HOST', '127.0.0.1')
+    # The server listens on IPv4 by default. 'localhost' may resolve to ::1 first,
+    # which nothing listens on, so open and print the IPv4 address instead.
+    url_host = '127.0.0.1' if host in ('127.0.0.1', '0.0.0.0', '') else host
+    if ':' in url_host and not url_host.startswith('['):
+        url_host = f'[{url_host}]'
+    app_url = f'http://{url_host}:{port}'
+
     # Open browser after a short delay
     def open_browser():
         import time as _time
         _time.sleep(1.5)
-        webbrowser.open(f'http://localhost:{port}')
+        webbrowser.open(app_url)
     
-    host = os.environ.get('LITORGANIZER_HOST', '127.0.0.1')
     no_browser = (os.path.exists('/.dockerenv')
                   or os.environ.get('LITORGANIZER_NO_BROWSER', '').strip().lower() in ('1', 'true'))
     if not no_browser:
         threading.Thread(target=open_browser, daemon=True).start()
     
     print(f'\n  LitOrganizer Web Interface')
-    print(f'  Running at: http://localhost:{port}')
+    print(f'  Running at: {app_url}')
     print(f'  Press Ctrl+C to stop\n')
     
     socketio.run(app, host=host, port=port, debug=False, allow_unsafe_werkzeug=True)
