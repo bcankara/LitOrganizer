@@ -1,5 +1,11 @@
 from modules.core import pdf_renamer
 from modules.core.pdf_renamer import PDFProcessor
+import pytest
+
+
+@pytest.fixture(autouse=True)
+def _fresh_gemini_session():
+    pdf_renamer.gemini_client.reset_session()
 
 
 def make(tmp_path, **kw):
@@ -63,7 +69,7 @@ def test_process_file_backup_failure_leaves_file(tmp_path, monkeypatch):
     p = make(tmp_path, create_backups=True, move_problematic=True)
     _patch_pipeline(monkeypatch)
     meta = {"title": "T", "authors": [{"family": "Doe", "given": "J"}], "year": 2020, "journal": "J"}
-    monkeypatch.setattr(pdf_renamer, "get_metadata_from_multiple_sources", lambda doi: meta)
+    monkeypatch.setattr(pdf_renamer, "get_metadata_from_multiple_sources", lambda doi, config=None: meta)
 
     def boom(*a, **k):
         raise OSError("no space")
@@ -80,7 +86,7 @@ def test_process_file_named_collision(tmp_path, monkeypatch):
     p = make(tmp_path, create_backups=False)
     _patch_pipeline(monkeypatch)
     meta = {"title": "T", "authors": [{"family": "Doe", "given": "J"}], "year": 2020, "journal": "J"}
-    monkeypatch.setattr(pdf_renamer, "get_metadata_from_multiple_sources", lambda doi: meta)
+    monkeypatch.setattr(pdf_renamer, "get_metadata_from_multiple_sources", lambda doi, config=None: meta)
     contents = []
     for i in range(2):
         s = tmp_path / f"in{i}.pdf"
@@ -97,7 +103,7 @@ def _fallback_setup(tmp_path, monkeypatch, **kw):
     monkeypatch.setattr(pdf_renamer, "extract_doi", lambda *a, **k: None)
     gem = {"title": "A sufficiently long title here", "authors": [{"family": "Doe", "given": "J"}],
            "year": 2020, "journal": "J"}
-    monkeypatch.setattr(pdf_renamer, "extract_metadata_with_gemini", lambda *a, **k: gem)
+    monkeypatch.setattr(pdf_renamer.gemini_client, "extract_metadata_with_gemini", lambda *a, **k: gem)
     monkeypatch.setattr(pdf_renamer, "search_crossref_by_title", lambda **k: dict(gem))
     src = tmp_path / "a.pdf"
     src.write_bytes(b"data")
@@ -128,7 +134,7 @@ def test_fallback_move_failure_not_moved_to_problematic(tmp_path, monkeypatch):
 
 def test_fallback_nothing_found_goes_to_problematic(tmp_path, monkeypatch):
     p, src = _fallback_setup(tmp_path, monkeypatch, create_backups=False)
-    monkeypatch.setattr(pdf_renamer, "extract_metadata_with_gemini", lambda *a, **k: None)
+    monkeypatch.setattr(pdf_renamer.gemini_client, "extract_metadata_with_gemini", lambda *a, **k: None)
     assert p.process_file(src) is False
     assert not src.exists()
     assert len(list(p.problematic_dir.iterdir())) == 1
@@ -138,7 +144,7 @@ def test_named_move_failure_leaves_file(tmp_path, monkeypatch):
     p = make(tmp_path, create_backups=False, move_problematic=True)
     _patch_pipeline(monkeypatch)
     meta = {"title": "T", "authors": [{"family": "Doe", "given": "J"}], "year": 2020, "journal": "J"}
-    monkeypatch.setattr(pdf_renamer, "get_metadata_from_multiple_sources", lambda doi: meta)
+    monkeypatch.setattr(pdf_renamer, "get_metadata_from_multiple_sources", lambda doi, config=None: meta)
 
     def boom(*a, **k):
         raise OSError("denied")

@@ -6,6 +6,7 @@ directory creation, filename sanitization, and other common utility functions.
 """
 
 import os
+import re
 import sys
 import logging
 from pathlib import Path
@@ -26,36 +27,38 @@ def setup_logger(debug=False):
     logger = logging.getLogger('pdf_citation_tool')
     logger.setLevel(logging.DEBUG if debug else logging.INFO)
     
-    # Create console handler
-    console_handler = logging.StreamHandler(sys.stdout)
-    console_handler.setLevel(logging.DEBUG if debug else logging.INFO)
-    
-    # Create formatter
+    # Reuse handlers from earlier calls so repeated calls never duplicate output
+    console_handler = None
+    file_handler = None
+    for h in logger.handlers:
+        kind = getattr(h, '_litorganizer_kind', None)
+        if kind == 'console':
+            console_handler = h
+        elif kind == 'file':
+            file_handler = h
+
     formatter = logging.Formatter(
         '%(asctime)s - %(name)s - %(levelname)s - %(message)s',
         datefmt='%Y-%m-%d %H:%M:%S'
     )
-    
-    # Add formatter to handler
-    console_handler.setFormatter(formatter)
-    
-    # Add handler to logger
-    logger.addHandler(console_handler)
-    
-    # Create log directory if it doesn't exist
-    log_dir = Path('logs')
-    if not log_dir.exists():
+
+    if console_handler is None:
+        console_handler = logging.StreamHandler(sys.stdout)
+        console_handler._litorganizer_kind = 'console'
+        console_handler.setFormatter(formatter)
+        logger.addHandler(console_handler)
+    console_handler.setLevel(logging.DEBUG if debug else logging.INFO)
+
+    if file_handler is None:
+        log_dir = Path('logs')
         log_dir.mkdir(exist_ok=True)
-    
-    # Create file handler for logging to file
-    log_file = log_dir / f"pdf_citation_tool_{datetime.now().strftime('%Y%m%d_%H%M%S')}.log"
-    file_handler = logging.FileHandler(log_file)
-    file_handler.setLevel(logging.DEBUG)  # Always log debug to file
-    file_handler.setFormatter(formatter)
-    
-    # Add file handler to logger
-    logger.addHandler(file_handler)
-    
+        log_file = log_dir / f"pdf_citation_tool_{datetime.now().strftime('%Y%m%d_%H%M%S')}.log"
+        file_handler = logging.FileHandler(log_file, encoding='utf-8')
+        file_handler._litorganizer_kind = 'file'
+        file_handler.setLevel(logging.DEBUG)  # Always log debug to file
+        file_handler.setFormatter(formatter)
+        logger.addHandler(file_handler)
+
     return logger
 
 
@@ -103,26 +106,53 @@ def ensure_dir(directory):
     return dir_path
 
 
-def sanitize_filename(filename):
+_WINDOWS_RESERVED_NAMES = frozenset(
+    ['CON', 'PRN', 'AUX', 'NUL']
+    + [f'COM{i}' for i in range(1, 10)]
+    + [f'LPT{i}' for i in range(1, 10)]
+)
+
+_CONTROL_CHARS_RE = re.compile(r'[\x00-\x1f\x7f]')
+
+
+def sanitize_filename(filename, max_length=240):
     """
-    Remove invalid characters from a filename.
-    
+    Make a string safe to use as a file or folder name on all platforms.
+
+    Replaces characters that are invalid on Windows, drops control characters,
+    collapses whitespace, strips trailing dots/spaces, prefixes Windows reserved
+    device names (CON, NUL, COM1, ... also when followed by an extension) with
+    an underscore and caps the length (the extension is kept).
+
     Args:
         filename (str): Filename to sanitize
-        
+        max_length (int): Maximum length of the result
+
     Returns:
         str: Sanitized filename
     """
+    filename = '' if filename is None else str(filename)
+    filename = _CONTROL_CHARS_RE.sub(' ', filename)
+
     # Replace invalid characters with underscore
     for char in ['<', '>', ':', '"', '/', '\\', '|', '?', '*']:
         filename = filename.replace(char, '_')
-    
+
     # Replace multiple spaces with a single space
     filename = ' '.join(filename.split())
-    
-    # Limit length (Windows has a 260 character path limit)
-    if len(filename) > 240:
+
+    # Cap the length, keeping a short extension
+    if len(filename) > max_length:
         name, ext = os.path.splitext(filename)
-        filename = name[:236 - len(ext)] + ext
-    
-    return filename 
+        if len(ext) > 10:
+            name, ext = filename, ''
+        filename = name[:max(1, max_length - len(ext))] + ext
+
+    # Windows silently drops trailing dots and spaces
+    filename = filename.rstrip('. ')
+
+    # Windows reserved device names are invalid with or without an extension
+    if filename.split('.', 1)[0].rstrip(' ').upper() in _WINDOWS_RESERVED_NAMES:
+        filename = '_' + filename
+
+    return filename
