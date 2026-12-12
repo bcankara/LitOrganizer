@@ -21,3 +21,7 @@ documents/
 resources/screenshots/
 *.md
 !README.md
+
+# Local settings / keys must never enter the image
+config/settings.local.json
+config/api_keys.json

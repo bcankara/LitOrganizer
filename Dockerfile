@@ -23,7 +23,9 @@ RUN pip install --no-cache-dir -r requirements.txt
 COPY . .
 
 # Keep a pristine copy of the default config so we can seed empty volumes
-RUN cp -a /app/config /app/default-config
+RUN mkdir -p /app/config /app/default-config \
+    && cp /app/config/api_keys.template.json /app/default-config/api_keys.json \
+    && cp /app/config/api_keys.template.json /app/default-config/api_keys.template.json
 
 # Normalize entrypoint line endings (in case of CRLF from Windows checkout)
 # and make it executable

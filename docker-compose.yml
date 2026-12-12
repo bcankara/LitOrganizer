@@ -3,7 +3,9 @@ services:
     image: bcankara/litorganizer:v2
     container_name: litorganizer
     ports:
-      - "5000:5000"
+      # Localhost only. For LAN access use "5000:5000" and set
+      # LITORGANIZER_ALLOWED_HOSTS=name1,name2 if you open it by host name.
+      - "127.0.0.1:5000:5000"
     volumes:
       - ./pdfs:/app/pdf
       - ./processed:/app/processed

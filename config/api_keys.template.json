@@ -1,0 +1,32 @@
+{
+    "crossref": {
+        "enabled": true
+    },
+    "openalex": {
+        "email": "your@email.com",
+        "enabled": true
+    },
+    "datacite": {
+        "enabled": true
+    },
+    "europepmc": {
+        "enabled": true
+    },
+    "scopus": {
+        "api_key": "YOUR_SCOPUS_API_KEY",
+        "enabled": false
+    },
+    "semantic_scholar": {
+        "api_key": "YOUR_SEMANTIC_SCHOLAR_API_KEY",
+        "enabled": true
+    },
+    "unpaywall": {
+        "email": "your@email.com",
+        "enabled": false
+    },
+    "gemini": {
+        "api_key": "YOUR_GEMINI_API_KEY",
+        "enabled": false,
+        "model": ""
+    }
+}

@@ -255,7 +255,7 @@ python litorganizer.py
 
 ```bash
 # Quick start — mount your PDF folder and open http://localhost:5000
-docker run -d -p 5000:5000 -v $(pwd)/pdfs:/app/pdf bcankara/litorganizer:v2
+docker run -d -p 127.0.0.1:5000:5000 -v $(pwd)/pdfs:/app/pdf bcankara/litorganizer:v2
 ```
 
 Or with Docker Compose:
@@ -267,10 +267,12 @@ docker compose up -d
 
 Open your browser at **http://localhost:5000**
 
+The port is published on 127.0.0.1 only. For LAN access use `-p 5000:5000` (and see *Network access* below).
+
 To persist your API key settings, also mount the config volume:
 
 ```bash
-docker run -d -p 5000:5000 \
+docker run -d -p 127.0.0.1:5000:5000 \
   -v $(pwd)/pdfs:/app/pdf \
   -v $(pwd)/config:/app/config \
   bcankara/litorganizer:v2
@@ -293,7 +295,9 @@ Run `python litorganizer.py --help` for all available options.
 
 ## ⚙️ Configuration
 
-API settings can be managed on the **Settings** page or by editing `config/api_keys.json`.
+API settings can be managed on the **Settings** page. Settings saved there are stored in `config/settings.local.json` (not tracked by git). An existing `config/api_keys.json` is still read if no local file exists.
+
+**Network access:** by default only `localhost` and IP addresses are accepted as the Host. To open the app via a host name (NAS, `.local`, Tailscale), set `LITORGANIZER_ALLOWED_HOSTS=name1,name2`. Behind an HTTPS reverse proxy, also set `LITORGANIZER_CORS_ORIGINS=https://your.host`.
 
 | API | Status | Requires |
 |:----|:------:|:--------:|

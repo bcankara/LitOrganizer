@@ -76,7 +76,7 @@ Thumbs.db
 desktop.ini
 
 # Application specific
-config/api_config.json
+config/settings.local.json
 Unclassified_Articles/
 backups/
 references.xlsx

@@ -10,6 +10,7 @@ import gc
 import json
 import time
 import logging
+import tempfile
 import threading
 import traceback
 import webbrowser
@@ -23,7 +24,8 @@ from flask_socketio import SocketIO, emit
 
 from modules.core.pdf_renamer import PDFProcessor
 from modules.utils.file_utils import ensure_dir, get_version
-from modules.utils.pdf_metadata_extractor import load_api_config, extract_doi
+from modules.utils.pdf_metadata_extractor import load_api_config, extract_doi, deep_merge
+from modules.web.security import HostGuardMiddleware
 
 # ---------------------------------------------------------------------------
 # Application factory
@@ -44,7 +46,15 @@ def create_app() -> tuple:
     app.config['SEND_FILE_MAX_AGE_DEFAULT'] = 0
     app.jinja_env.auto_reload = True
     
-    socketio = SocketIO(app, cors_allowed_origins="*", async_mode='threading')
+    # Default Socket.IO origin check is same-origin; optionally widen it explicitly
+    cors_env = os.environ.get('LITORGANIZER_CORS_ORIGINS', '').strip()
+    socketio_kwargs: Dict[str, Any] = {'async_mode': 'threading'}
+    if cors_env:
+        socketio_kwargs['cors_allowed_origins'] = [o.strip() for o in cors_env.split(',') if o.strip()]
+    socketio = SocketIO(app, **socketio_kwargs)
+    
+    # Outermost WSGI layer (wraps Flask-SocketIO middleware): DNS rebinding guard
+    app.wsgi_app = HostGuardMiddleware(app.wsgi_app)
     
     # Serve the resources folder (logos, icons, etc.)
     @app.route('/resources/<path:filename>')
@@ -175,6 +185,9 @@ def create_app() -> tuple:
     @app.route('/api/native_browse', methods=['POST'])
     def native_browse():
         """Open native OS folder picker dialog - cross-platform."""
+        if not request.is_json:
+            # Blocks cross-site form / no-cors POSTs from opening OS dialogs
+            return jsonify({'success': False, 'message': 'JSON request required'}), 415
         import platform as _platform
         import subprocess
         import shutil
@@ -294,13 +307,37 @@ def create_app() -> tuple:
     
     @app.route('/settings/save', methods=['POST'])
     def save_settings():
-        """Save API settings to config/api_keys.json."""
+        """Save API settings to config/settings.local.json (never api_keys.json)."""
         try:
-            data = request.get_json()
-            config_path = Path(app.config['APP_ROOT']) / 'config' / 'api_keys.json'
-            config_path.parent.mkdir(parents=True, exist_ok=True)
-            with open(config_path, 'w', encoding='utf-8') as f:
-                json.dump(data, f, indent=4, ensure_ascii=False)
+            if not request.is_json:
+                return jsonify({'success': False, 'message': 'Content-Type must be application/json.'}), 415
+            data = request.get_json(silent=True)
+            if not isinstance(data, dict):
+                return jsonify({'success': False, 'message': 'Invalid settings payload.'}), 400
+            config_dir = Path(app.config['APP_ROOT']) / 'config'
+            merged = deep_merge(load_api_config(config_dir), data)
+            config_dir.mkdir(parents=True, exist_ok=True)
+            target = config_dir / 'settings.local.json'
+            fd, tmp_name = tempfile.mkstemp(dir=str(config_dir), prefix='.settings-', suffix='.tmp')
+            try:
+                with os.fdopen(fd, 'w', encoding='utf-8') as f:
+                    json.dump(merged, f, indent=4, ensure_ascii=False)
+                try:
+                    os.chmod(tmp_name, 0o644)
+                except OSError:
+                    pass
+                for attempt in range(5):
+                    try:
+                        os.replace(tmp_name, target)
+                        break
+                    except PermissionError:
+                        if attempt == 4:
+                            raise
+                        time.sleep(0.1)
+            except Exception:
+                if os.path.exists(tmp_name):
+                    os.remove(tmp_name)
+                raise
             return jsonify({'success': True, 'message': 'Settings saved successfully.'})
         except Exception as e:
             return jsonify({'success': False, 'message': str(e)}), 500
@@ -905,11 +942,14 @@ def launch_web(logger: Optional[logging.Logger] = None, port: int = 5000):
         _time.sleep(1.5)
         webbrowser.open(f'http://localhost:{port}')
     
-    threading.Thread(target=open_browser, daemon=True).start()
+    host = os.environ.get('LITORGANIZER_HOST', '127.0.0.1')
+    no_browser = (os.path.exists('/.dockerenv')
+                  or os.environ.get('LITORGANIZER_NO_BROWSER', '').strip().lower() in ('1', 'true'))
+    if not no_browser:
+        threading.Thread(target=open_browser, daemon=True).start()
     
     print(f'\n  LitOrganizer Web Interface')
     print(f'  Running at: http://localhost:{port}')
     print(f'  Press Ctrl+C to stop\n')
     
-    host = os.environ.get('LITORGANIZER_HOST', '127.0.0.1')
     socketio.run(app, host=host, port=port, debug=False, allow_unsafe_werkzeug=True)
