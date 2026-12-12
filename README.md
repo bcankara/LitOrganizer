@@ -8,7 +8,7 @@
 
   <br>
 
-  [![Version](https://img.shields.io/badge/Version-2.1.0-0969da?style=for-the-badge)](https://github.com/bcankara/LitOrganizer/releases)
+  [![Version](https://img.shields.io/badge/Version-2.1.1-0969da?style=for-the-badge)](https://github.com/bcankara/LitOrganizer/releases)
   [![Python](https://img.shields.io/badge/Python-3.10+-3776ab?style=for-the-badge&logo=python&logoColor=white)](https://www.python.org)
   [![License: MIT](https://img.shields.io/badge/License-MIT-97ca00?style=for-the-badge)](https://opensource.org/licenses/MIT)
   [![Platform](https://img.shields.io/badge/Platform-Win%20%7C%20Mac%20%7C%20Linux-555?style=for-the-badge)]()
@@ -195,13 +195,24 @@ your_pdf_folder/
 <summary><b>📦 pip (PyPI)</b></summary>
 
 ```bash
+# Recommended: install into an isolated environment so its dependencies cannot clash with other packages
+pipx install litorganizer
+
+# Or with a virtual environment
+python3 -m venv .venv
+source .venv/bin/activate          # macOS / Linux  (Windows: .venv\Scripts\activate)
 pip install litorganizer
+
 litorganizer                       # starts the web interface and opens your browser
 litorganizer --cli -d <folder>     # batch mode: process a folder without the web UI
 # equivalent: python -m litorganizer
 ```
 
-Requires Python 3.10+. OCR for scanned PDFs is optional: `pip install "litorganizer[ocr]"` (also needs the Tesseract and Poppler programs).
+Installing into a shared, system-wide Python can cause dependency conflicts with other packages (for example Streamlit and pdfplumber may require incompatible Pillow versions). A virtual environment or pipx avoids this.
+
+The web interface listens on **http://127.0.0.1:6062** by default. Choose another port with `--port` (for example `litorganizer --port 6070`); the launcher scripts accept the same option. On macOS port 5000 is used by AirPlay, so it is not the default. Use `127.0.0.1` rather than `localhost`, which may resolve to another service.
+
+Requires Python 3.10+. OCR for scanned PDFs is optional: `pip install "litorganizer[ocr]"` (with pipx: `pipx install --force "litorganizer[ocr]"`; also needs the Tesseract and Poppler programs).
 
 **Where settings and logs live.** In a source checkout (the launchers below) `config/` and `logs/` stay in the repository folder. With `pip install`, LitOrganizer uses a per-user folder:
 
@@ -222,7 +233,7 @@ The launcher scripts handle everything automatically — Python check, virtual e
 
 1. **Download** or clone the repository
 2. **Double-click** `start_litorganizer.bat`
-3. Browser opens automatically at `http://localhost:5000`
+3. Browser opens automatically at `http://127.0.0.1:6062` (use `--port <n>` to change it)
 
 </details>
 
@@ -236,7 +247,9 @@ chmod +x start_litorganizer.sh "Start LitOrganizer.command"
 ```
 
 **Option A:** Double-click `Start LitOrganizer.command` in Finder
-**Option B:** Run `./start_litorganizer.sh` in Terminal
+**Option B:** Run `./start_litorganizer.sh` in Terminal (add `--port <n>` to change the port)
+
+Browser opens at `http://127.0.0.1:6062`. The launchers run from the LitOrganizer folder, so relative paths passed to them resolve there.
 
 > **Note:** If downloaded as ZIP, remove quarantine first: `xattr -cr .`
 
@@ -249,8 +262,10 @@ chmod +x start_litorganizer.sh "Start LitOrganizer.command"
 git clone https://github.com/bcankara/LitOrganizer.git
 cd LitOrganizer
 chmod +x start_litorganizer.sh
-./start_litorganizer.sh
+./start_litorganizer.sh                # add --port <n> to change the port
 ```
+
+Browser opens at `http://127.0.0.1:6062`.
 
 </details>
 
@@ -278,7 +293,7 @@ python -m litorganizer
 <summary><b>🐳 Docker</b></summary>
 
 ```bash
-# Quick start — mount your PDF folder and open http://localhost:5000
+# Quick start — mount your PDF folder and open http://127.0.0.1:5000
 docker run -d -p 127.0.0.1:5000:5000 -v $(pwd)/pdfs:/app/pdf bcankara/litorganizer:v2
 ```
 
@@ -289,7 +304,7 @@ Or with Docker Compose:
 docker compose up -d
 ```
 
-Open your browser at **http://localhost:5000**
+Open your browser at **http://127.0.0.1:5000**
 
 The port is published on 127.0.0.1 only. For LAN access use `-p 5000:5000` (and see *Network access* below).
 
@@ -452,7 +467,7 @@ ER  -
 
 ## 📋 Changelog
 
-The latest release is **v2.1.0**; see [CHANGELOG.md](https://github.com/bcankara/LitOrganizer/blob/main/CHANGELOG.md) for details.
+The latest release is **v2.1.1**; see [CHANGELOG.md](https://github.com/bcankara/LitOrganizer/blob/main/CHANGELOG.md) for details.
 
 <details>
 <summary><b>v2.0.0 — AI-Powered Web Application</b></summary>

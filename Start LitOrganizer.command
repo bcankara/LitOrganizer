@@ -8,4 +8,4 @@
 SCRIPT_DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )"
 
 # Run the main launcher script
-"$SCRIPT_DIR/start_litorganizer.sh"
+"$SCRIPT_DIR/start_litorganizer.sh" "$@"

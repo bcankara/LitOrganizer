@@ -68,8 +68,8 @@ def process_command_line():
     parser.add_argument(
         '-p', '--port',
         type=int,
-        default=5000,
-        help='Port for the web interface (default: 5000)'
+        default=6062,
+        help='Port for the web interface (default: 6062)'
     )
     
     parser.add_argument(

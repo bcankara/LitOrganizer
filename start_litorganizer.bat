@@ -2,13 +2,13 @@
 chcp 65001 >nul
 
 :: ============================================================================
-:: LitOrganizer v2.1.0 - Windows Launcher
+:: LitOrganizer v2.1.1 - Windows Launcher
 :: ============================================================================
 
 title LitOrganizer
 
 echo.
-echo   LitOrganizer v2.1.0
+echo   LitOrganizer v2.1.1
 echo   Organize your academic literature efficiently
 echo   ─────────────────────────────
 echo.
@@ -143,7 +143,7 @@ echo [4/4] Starting LitOrganizer...
 echo   ─────────────────────────────
 echo.
 
-python -m litorganizer
+python -m litorganizer %*
 
 :: Cleanup
 echo.

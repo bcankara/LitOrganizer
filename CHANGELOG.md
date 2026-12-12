@@ -1,5 +1,20 @@
 # Changelog
 
+## v2.1.1
+
+Fixes from a macOS test of 2.1.0.
+
+### Changed
+- **Default port is now 6062** (was 5000). On macOS, AirPlay listens on port 5000, so `http://localhost:5000` opened AirPlay instead of LitOrganizer. Use `--port <n>` to choose another port. The Docker image still listens on 5000 inside the container.
+- At startup LitOrganizer warns when another program already accepts connections on its port.
+- README addresses use `127.0.0.1` instead of `localhost`, and recommend installing with `pipx` or in a virtual environment to avoid dependency conflicts (for example Pillow versions required by other packages).
+
+### Fixed
+- `start_litorganizer.sh`, `Start LitOrganizer.command` and `start_litorganizer.bat` now pass their arguments on (e.g. `--port 6070`).
+- "Use OCR" no longer fails silently. When the OCR packages, the Tesseract program, Tesseract's English language data or Poppler are missing, one warning appears in the web log and the command-line output when processing starts.
+- Search finds words hyphenated at a line break: "relationship" matches "relation-" + "ship" on the next line, and "para-social" or "parasocial" matches "Para-" + "Social". Such words are shown joined in the results.
+- The statistics page shows the category breakdown ("Journal 6 · Year 6") instead of a raw Python dictionary.
+
 ## v2.1.0
 
 ### Packaging

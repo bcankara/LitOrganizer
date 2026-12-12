@@ -99,7 +99,14 @@
                 {% endif %}
                 <div class="flex justify-between text-sm mb-1">
                     <span>Files sorted into category folders</span>
+                    {% set cat_labels = {'journal': 'Journal', 'author': 'Author', 'year': 'Year', 'subject': 'Subject'} %}
+                    {% if stats.categorized_file_count is mapping %}
+                    {% set cat_parts = [] %}
+                    {% for key, label in cat_labels.items() %}{% if stats.categorized_file_count.get(key) %}{% set _ = cat_parts.append(label ~ ' ' ~ stats.categorized_file_count.get(key)) %}{% endif %}{% endfor %}
+                    <span class="font-mono">{{ cat_parts | join(' · ') if cat_parts else 0 }}</span>
+                    {% else %}
                     <span class="font-mono">{{ stats.categorized_file_count or 0 }}</span>
+                    {% endif %}
                 </div>
             </div>
         </div>
@@ -166,7 +173,7 @@
                 Year Distribution
             </h2>
             {% set year_stats = stats.category_counts.get('year', {}) %}
-            {% set total_year = stats.categorized_file_count.get('year', 0) %}
+            {% set total_year = (stats.categorized_file_count.get('year', 0) if stats.categorized_file_count is mapping else 0) %}
             {% if year_stats %}
             <div class="space-y-2 max-h-64 overflow-y-auto">
                 {% for year, count in year_stats | dictsort(reverse=true) %}
@@ -193,7 +200,7 @@
                 Top Authors
             </h2>
             {% set author_stats = stats.category_counts.get('author', {}) %}
-            {% set total_author = stats.categorized_file_count.get('author', 0) %}
+            {% set total_author = (stats.categorized_file_count.get('author', 0) if stats.categorized_file_count is mapping else 0) %}
             {% if author_stats %}
             <div class="space-y-2 max-h-64 overflow-y-auto">
                 {% for author, count in author_stats | dictsort(by='value', reverse=true) %}
@@ -217,7 +224,7 @@
                 Top Journals
             </h2>
             {% set journal_stats = stats.category_counts.get('journal', {}) %}
-            {% set total_journal = stats.categorized_file_count.get('journal', 0) %}
+            {% set total_journal = (stats.categorized_file_count.get('journal', 0) if stats.categorized_file_count is mapping else 0) %}
             {% if journal_stats %}
             <div class="space-y-2 max-h-64 overflow-y-auto">
                 {% for journal, count in journal_stats | dictsort(by='value', reverse=true) %}
@@ -241,7 +248,7 @@
                 Subjects
             </h2>
             {% set subject_stats = stats.category_counts.get('subject', {}) %}
-            {% set total_subject = stats.categorized_file_count.get('subject', 0) %}
+            {% set total_subject = (stats.categorized_file_count.get('subject', 0) if stats.categorized_file_count is mapping else 0) %}
             {% if subject_stats %}
             <div class="space-y-2 max-h-64 overflow-y-auto">
                 {% for subject, count in subject_stats | dictsort(by='value', reverse=true) %}

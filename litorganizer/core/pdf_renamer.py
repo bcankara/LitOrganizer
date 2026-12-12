@@ -143,6 +143,14 @@ class PDFProcessor:
         self.created_references_file = False
         self.logger = logger or logging.getLogger('litorganizer.processor')
 
+        # Tell the user once (not per file) when OCR was requested but cannot work
+        if self.use_ocr and not pdf_extractor.OCR_AVAILABLE:
+            self.logger.warning(pdf_extractor.OCR_MISSING_PACKAGES_WARNING)
+        elif self.use_ocr:
+            tools_warning = pdf_extractor.check_ocr_system_tools()
+            if tools_warning:
+                self.logger.warning(tools_warning)
+
         # Fix backup directory settings - use only a single backup folder
         self.backup_dir = self.directory / "backups" if create_backups else None
 

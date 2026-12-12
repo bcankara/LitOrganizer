@@ -6,6 +6,7 @@ Provides a local web server with real-time progress updates via WebSocket.
 
 import os
 import re
+import socket
 import gc
 import json
 import time
@@ -126,10 +127,58 @@ def find_pdfs_recursive(directory: Path) -> list:
     return sorted(found)
 
 
+SOFT_HYPHEN = '\u00ad'
+
+# "<letter>-<line break><letter>": a word broken across two lines
+_LINE_BREAK_HYPHEN = re.compile(r'(?<=[^\W\d_])-[ \t]*[\r\n]+[ \t]*(?=[^\W\d_])')
+
+
 def clean_search_text(text: str) -> str:
-    """Replace control characters / line breaks with spaces and collapse whitespace."""
+    """
+    Replace control characters / line breaks with spaces and collapse whitespace.
+
+    A hyphen at the end of a line inside a word ("relation-\\nship") is replaced by a
+    soft hyphen marker so that the search can match both the joined word and the
+    hyphenated compound. Use strip_soft_hyphens() for any text shown to the user.
+
+    Known tradeoff: the marker is joined for display and export ("Para-\\nSocial" is shown
+    as "ParaSocial"), and an exact-match search for only the second part of a word
+    broken at a line end ("known" in "well-\\nknown") does not match, because it cannot
+    be told apart from "ship" in "relation-\\nship".
+    """
+    text = _LINE_BREAK_HYPHEN.sub(SOFT_HYPHEN, text)
     text = re.sub(r'[\x00-\x1f\x7f-\x9f]+', ' ', text)
     return re.sub(r'\s+', ' ', text).strip()
+
+
+def strip_soft_hyphens(text: str) -> str:
+    """Remove the line-break hyphen markers (joins "relation\\u00adship" to "relationship")."""
+    return text.replace(SOFT_HYPHEN, '')
+
+
+def build_search_pattern(keyword: str, use_regex: bool = False, exact_match: bool = False) -> str:
+    """
+    Build the regular expression used by the keyword search.
+
+    Regex mode: the user's pattern is returned unchanged (it is matched against
+    text without soft hyphens, see search_sentence).
+    Plain mode: a soft hyphen may appear between any two characters of the keyword,
+    and a "-" in the keyword also matches a soft hyphen (line-break hyphen).
+    """
+    if use_regex:
+        return keyword
+    parts = []
+    for ch in keyword:
+        parts.append('(?:-|' + SOFT_HYPHEN + ')' if ch == '-' else re.escape(ch))
+    pattern = (SOFT_HYPHEN + '?').join(parts)
+    if exact_match:
+        pattern = r'\b(?<!\w' + SOFT_HYPHEN + ')' + pattern + r'\b(?!' + SOFT_HYPHEN + r'\w)'
+    return pattern
+
+
+def search_sentence(pattern: str, sentence: str, flags: int = 0, use_regex: bool = False):
+    """re.search on a sentence; regex mode ignores the line-break hyphen markers."""
+    return re.search(pattern, strip_soft_hyphens(sentence) if use_regex else sentence, flags)
 
 
 def split_sentences(text: str) -> list:
@@ -1019,10 +1068,7 @@ def create_app() -> tuple:
                 socketio.emit('search_started', {'total': total})
                 
                 # Prepare pattern
-                if use_regex:
-                    keyword_pattern = keyword
-                else:
-                    keyword_pattern = r'\b' + re.escape(keyword) + r'\b' if exact_match else re.escape(keyword)
+                keyword_pattern = build_search_pattern(keyword, use_regex, exact_match)
                 flags = 0 if case_sensitive else re.IGNORECASE
                 
                 def process_pdf(file_path):
@@ -1060,9 +1106,10 @@ def create_app() -> tuple:
                                 if state['search_stop_flag']:
                                     return
                                 try:
-                                    if re.search(keyword_pattern, sentence, flags):
-                                        prev_s = ' '.join(sentences[max(i-1, 0):i]) if i > 0 else ''
-                                        next_s = ' '.join(sentences[i+1:min(i+2, len(sentences))]) if i+1 < len(sentences) else ''
+                                    if search_sentence(keyword_pattern, sentence, flags, use_regex):
+                                        prev_s = strip_soft_hyphens(' '.join(sentences[max(i-1, 0):i]) if i > 0 else '')
+                                        next_s = strip_soft_hyphens(' '.join(sentences[i+1:min(i+2, len(sentences))]) if i+1 < len(sentences) else '')
+                                        sentence = strip_soft_hyphens(sentence)
                                         
                                         result_row = [doi or '', fname, page_num, keyword, prev_s, sentence, next_s]
                                         with results_lock:
@@ -1218,7 +1265,53 @@ def create_app() -> tuple:
 # Entry point
 # ---------------------------------------------------------------------------
 
-def launch_web(logger: Optional[logging.Logger] = None, port: int = 5000):
+DEFAULT_PORT = 6062
+
+
+def find_port_listeners(port: int, timeout: float = 0.1) -> list:
+    """
+    Return the loopback addresses ('127.0.0.1', '::1') where something already
+    accepts TCP connections on the port. Connection failures count as free and an
+    unavailable IPv6 is ignored. Both addresses are probed in parallel so a free
+    port costs at most one short timeout (Windows does not refuse closed loopback
+    ports immediately).
+    """
+    busy = []
+
+    def probe(family, addr):
+        try:
+            sock = socket.socket(family, socket.SOCK_STREAM)
+        except OSError:
+            return  # address family not available
+        try:
+            sock.settimeout(timeout)
+            if sock.connect_ex((addr, port)) == 0:
+                busy.append(addr)
+        except OSError:
+            pass
+        finally:
+            sock.close()
+
+    threads = [threading.Thread(target=probe, args=(f, a), daemon=True)
+               for f, a in ((socket.AF_INET, '127.0.0.1'), (socket.AF_INET6, '::1'))]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(timeout + 1.0)
+    return sorted(busy, key=lambda a: a != '127.0.0.1')
+
+
+def port_warning(port: int, busy: list) -> str:
+    """Warning text for find_port_listeners() results ('' when the port is free)."""
+    if not busy:
+        return ''
+    return (f'Another program already accepts connections on port {port} ({", ".join(busy)}). '
+            f'LitOrganizer may fail to start, or "localhost" may open that program instead '
+            f'(on macOS, port 5000 is used by AirPlay). '
+            f'Use http://127.0.0.1:{port} or choose another port with: --port <other>')
+
+
+def launch_web(logger: Optional[logging.Logger] = None, port: int = DEFAULT_PORT):
     """
     Launch the web-based interface.
     
@@ -1226,7 +1319,7 @@ def launch_web(logger: Optional[logging.Logger] = None, port: int = 5000):
     
     Args:
         logger: Optional logger instance
-        port: Port number (default 5000)
+        port: Port number (default 6062)
     """
     app_root = app_home()
     if is_source_checkout():
@@ -1253,6 +1346,11 @@ def launch_web(logger: Optional[logging.Logger] = None, port: int = 5000):
     logger.info(f'Log file: {log_file}')
     
     app, socketio = create_app()
+    
+    warning = port_warning(port, find_port_listeners(port))
+    if warning:
+        logger.warning(warning)
+        print(f'\n  WARNING: {warning}')
     
     host = os.environ.get('LITORGANIZER_HOST', '127.0.0.1')
     # The server listens on IPv4 by default. 'localhost' may resolve to ::1 first,

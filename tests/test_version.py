@@ -4,7 +4,7 @@ from litorganizer.utils.file_utils import get_version
 
 
 def test_single_version_source():
-    assert litorganizer.__version__ == '2.1.0'
+    assert litorganizer.__version__ == '2.1.1'
     assert get_version() == litorganizer.__version__
 
 

@@ -1,7 +1,7 @@
 #!/bin/bash
 
 # ============================================================================
-# LitOrganizer v2.1.0 - macOS/Linux Launcher
+# LitOrganizer v2.1.1 - macOS/Linux Launcher
 # ============================================================================
 
 # Colors
@@ -12,7 +12,7 @@ DIM='\033[2m'
 NC='\033[0m'
 
 echo ""
-echo "  LitOrganizer v2.1.0"
+echo "  LitOrganizer v2.1.1"
 echo "  Organize your academic literature efficiently"
 echo -e "  ${DIM}─────────────────────────────${NC}"
 echo ""
@@ -163,7 +163,7 @@ echo -e "${BLUE}[4/4]${NC} Starting LitOrganizer..."
 echo "  ─────────────────────────────"
 echo ""
 
-python -m litorganizer
+python -m litorganizer "$@"
 
 # Cleanup
 deactivate 2>/dev/null

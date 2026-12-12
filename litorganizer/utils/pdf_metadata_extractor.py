@@ -11,6 +11,7 @@ are ``{"family", "given"}`` dictionaries, ``subjects`` is a list and
 """
 
 import re
+import shutil
 import json
 import logging
 import threading
@@ -36,8 +37,18 @@ try:
     import pytesseract
     from pdf2image import convert_from_path
     OCR_AVAILABLE = True
+    from pdf2image.exceptions import (
+        PDFInfoNotInstalledError as _Pdf2ImageInfoNotInstalled,
+        PDFPageCountError as _Pdf2ImagePageCount,
+    )
 except ImportError:
     OCR_AVAILABLE = False
+
+OCR_MISSING_PACKAGES_WARNING = (
+    'OCR is enabled but its packages are not installed. Install them with: '
+    'pip install "litorganizer[ocr]" (pipx users: pipx install --force "litorganizer[ocr]"; Tesseract and Poppler must also be installed '
+    'on the system). Scanned PDFs will not be read.'
+)
 
 
 # Load API configuration
@@ -474,7 +485,7 @@ def extract_doi(pdf_path: Union[str, Path], use_ocr: bool = False) -> Optional[s
                 logger.debug(f"DOI found in text: {doi}")
                 return doi
 
-            if not any(t.strip() for t in pages_text) and use_ocr and OCR_AVAILABLE:
+            if not any(t.strip() for t in pages_text) and use_ocr:
                 logger.debug("No text extracted, trying OCR...")
                 return extract_doi_with_ocr(pdf_path)
     except (PDFReadError, PDFEncryptedError):
@@ -483,6 +494,36 @@ def extract_doi(pdf_path: Union[str, Path], use_ocr: bool = False) -> Optional[s
         raise _classify_open_error(e, pdf_path) from e
 
     logger.debug("No DOI found in PDF")
+    return None
+
+
+def check_ocr_system_tools() -> Optional[str]:
+    """
+    Check once whether the system programs OCR needs (Tesseract, Poppler) are present.
+
+    Returns a warning text when one is missing, otherwise None. Returns None when the
+    Python OCR packages are missing (OCR_MISSING_PACKAGES_WARNING covers that case).
+    """
+    if not OCR_AVAILABLE:
+        return None
+    try:
+        pytesseract.get_tesseract_version()
+    except pytesseract.TesseractNotFoundError:
+        return ("OCR is enabled but the Tesseract program was not found. Install Tesseract "
+                "and make sure it is on your PATH. Scanned PDFs will not be read.")
+    except Exception:
+        pass
+    try:
+        # image_to_string() uses English by default; without its language data OCR fails
+        if 'eng' not in pytesseract.get_languages(config=''):
+            return ("OCR is enabled but Tesseract has no English language data (eng.traineddata). "
+                    "Install the Tesseract language data or set TESSDATA_PREFIX to its tessdata "
+                    "folder. Scanned PDFs will not be read.")
+    except Exception:
+        pass
+    if shutil.which('pdftoppm') is None:
+        return ("OCR is enabled but Poppler (pdftoppm) was not found. Install Poppler "
+                "and make sure it is on your PATH. Scanned PDFs will not be read.")
     return None
 
 
@@ -496,7 +537,7 @@ def extract_doi_with_ocr(pdf_path: Union[str, Path]) -> Optional[str]:
     logger = logging.getLogger('litorganizer.parsers')
 
     if not OCR_AVAILABLE:
-        logger.warning("OCR dependencies not available. Install them with: pip install 'litorganizer[ocr]'.")
+        logger.warning(OCR_MISSING_PACKAGES_WARNING)
         return None
 
     try:
@@ -508,6 +549,18 @@ def extract_doi_with_ocr(pdf_path: Union[str, Path]) -> Optional[str]:
             logger.debug(f"DOI found with OCR: {doi}")
             return doi
         logger.debug("No DOI found with OCR")
+        return None
+    except pytesseract.TesseractNotFoundError:
+        logger.warning(
+            "OCR failed: the Tesseract program was not found. Install Tesseract and make sure "
+            "it is on your PATH. Scanned PDFs will not be read."
+        )
+        return None
+    except (_Pdf2ImageInfoNotInstalled, _Pdf2ImagePageCount) as e:
+        logger.warning(
+            "OCR failed: Poppler was not found or could not read the PDF. Install Poppler and make "
+            f"sure it is on your PATH. Scanned PDFs will not be read. ({type(e).__name__})"
+        )
         return None
     except Exception as e:
         logger.error(f"Error performing OCR: {e}")
