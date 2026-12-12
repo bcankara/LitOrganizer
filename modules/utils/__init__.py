@@ -6,14 +6,14 @@ metadata extraction, file operations, and citation formatting.
 """
 
 from .file_utils import setup_logger, get_version
-from .pdf_metadata_extractor import extract_doi, extract_metadata_from_content
+from .pdf_metadata_extractor import extract_doi, normalize_doi
 from .reference_formatter import create_apa7_citation, create_apa7_reference
 
 __all__ = [
     'setup_logger', 
     'get_version',
     'extract_doi',
-    'extract_metadata_from_content',
+    'normalize_doi',
     'create_apa7_citation',
     'create_apa7_reference'
 ] 
