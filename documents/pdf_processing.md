@@ -1,6 +1,6 @@
 # Core PDF Processing (`PDFProcessor`)
 
-This document details the core logic for processing PDF files, primarily handled by the `PDFProcessor` class located in `modules/core/pdf_renamer.py`.
+This document details the core logic for processing PDF files, primarily handled by the `PDFProcessor` class located in `litorganizer/core/pdf_renamer.py`.
 
 ## Overview
 

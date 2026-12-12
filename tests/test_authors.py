@@ -1,5 +1,5 @@
 """Author normalization helpers (no network)."""
-from modules.utils.pdf_metadata_extractor import (
+from litorganizer.utils.pdf_metadata_extractor import (
     author_display, first_author_family, normalize_authors, has_sufficient_metadata,
 )
 

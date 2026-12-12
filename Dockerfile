@@ -37,7 +37,8 @@ RUN sed -i 's/\r$//' /app/docker-entrypoint.sh && chmod +x /app/docker-entrypoin
 VOLUME ["/app/pdf", "/app/processed", "/app/logs", "/app/config"]
 
 # Runtime environment
-ENV LITORGANIZER_HOST=0.0.0.0 \
+ENV LITORGANIZER_HOME=/app \
+    LITORGANIZER_HOST=0.0.0.0 \
     PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1
 
@@ -47,4 +48,4 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
     CMD curl -fsS http://localhost:5000/api/status || exit 1
 
 ENTRYPOINT ["/app/docker-entrypoint.sh"]
-CMD ["python", "litorganizer.py", "--web", "--port", "5000"]
+CMD ["python", "-m", "litorganizer", "--web", "--port", "5000"]

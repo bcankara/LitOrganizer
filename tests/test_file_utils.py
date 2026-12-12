@@ -3,8 +3,8 @@ import os
 
 import pytest
 
-from modules.utils import file_utils, logging_config
-from modules.utils.file_utils import sanitize_filename
+from litorganizer.utils import file_utils, logging_config
+from litorganizer.utils.file_utils import sanitize_filename
 
 
 @pytest.mark.parametrize("name", ["CON", "con", "NUL", "prn", "AUX", "COM1", "lpt9", "CON.txt", "nul.tar.gz", "COM3.pdf"])

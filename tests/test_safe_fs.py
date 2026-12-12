@@ -2,8 +2,8 @@ import os
 import pytest
 import threading
 
-from modules.utils import safe_fs
-from modules.utils.safe_fs import unique_path, safe_move, safe_copy
+from litorganizer.utils import safe_fs
+from litorganizer.utils.safe_fs import unique_path, safe_move, safe_copy
 
 
 def test_unique_path_suffixing(tmp_path):

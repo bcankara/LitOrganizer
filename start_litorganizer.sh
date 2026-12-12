@@ -163,7 +163,7 @@ echo -e "${BLUE}[4/4]${NC} Starting LitOrganizer..."
 echo "  ─────────────────────────────"
 echo ""
 
-python litorganizer.py
+python -m litorganizer
 
 # Cleanup
 deactivate 2>/dev/null

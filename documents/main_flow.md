@@ -1,6 +1,6 @@
-# Main Application Flow (`litorganizer.py`)
+# Main Application Flow (`litorganizer/cli.py`)
 
-This document describes the main entry point of the LitOrganizer application, handled by the `litorganizer.py` script. It covers command-line argument parsing and the logic that determines whether to launch the Graphical User Interface (GUI) or run in Command-Line Interface (CLI) mode.
+This document describes the main entry point of the LitOrganizer application, handled by the `litorganizer/cli.py` script. It covers command-line argument parsing and the logic that determines whether to launch the Graphical User Interface (GUI) or run in Command-Line Interface (CLI) mode.
 
 ## Entry Point: `main()` function
 
@@ -11,7 +11,7 @@ The execution starts in the `main()` function. Its primary responsibilities are:
 3.  **Mode Selection:** Based on the parsed arguments (specifically `--gui`), it decides whether to launch the GUI or proceed with CLI processing.
 4.  **Execution:** 
     *   If GUI mode is selected, it calls `launch_gui()` from `modules.gui.app`.
-    *   If CLI mode is selected, it instantiates `PDFProcessor` from `modules.core.pdf_renamer` with the relevant options and calls its `process_files()` method.
+    *   If CLI mode is selected, it instantiates `PDFProcessor` from `litorganizer.core.pdf_renamer` with the relevant options and calls its `process_files()` method.
 
 ## Command-Line Arguments (`process_command_line()`)
 
@@ -32,7 +32,7 @@ The `process_command_line()` function uses Python's `argparse` module to define 
 
 ```mermaid
 flowchart TD
-    A[Start litorganizer.py] --> B{Parse Command-Line Arguments};
+    A[Start litorganizer/cli.py] --> B{Parse Command-Line Arguments};
     B --> C{GUI Mode Requested? (--gui)};
     C -- Yes --> D[Launch GUI (app.py)];
     C -- No --> E{Directory Specified? (-d)};
@@ -48,7 +48,7 @@ flowchart TD
 ## Code Snippet: `main()` function
 
 ```python
-# Example snippet from litorganizer.py
+# Example snippet from litorganizer/cli.py
 
 def main():
     """Main function to run the PDF Citation Tool."""

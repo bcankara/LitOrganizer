@@ -23,6 +23,8 @@ from urllib.parse import quote
 import requests
 import pdfplumber
 
+from litorganizer.utils import paths as _paths
+
 try:
     from pdfminer.pdfdocument import PDFEncryptionError as _PdfminerEncryptionError
 except ImportError:  # pragma: no cover - depends on the pdfminer version
@@ -308,14 +310,14 @@ def load_api_config(config_dir: Optional[Union[str, Path]] = None) -> Dict[str, 
     the defaults and placeholder keys/emails are blanked. No file is written.
 
     Args:
-        config_dir: Optional config directory (defaults to <repo>/config)
+        config_dir: Optional config directory (defaults to <app home>/config)
 
     Returns:
         Dict[str, Any]: Dictionary containing API configuration
     """
     logger = logging.getLogger('litorganizer.parsers')
     if config_dir is None:
-        config_dir = Path(__file__).parent.parent.parent / 'config'
+        config_dir = _paths.config_dir(create=False)
     config_dir = Path(config_dir)
     
     # Default configuration with all free APIs enabled
@@ -494,7 +496,7 @@ def extract_doi_with_ocr(pdf_path: Union[str, Path]) -> Optional[str]:
     logger = logging.getLogger('litorganizer.parsers')
 
     if not OCR_AVAILABLE:
-        logger.warning("OCR dependencies not available. Please install pytesseract and pdf2image.")
+        logger.warning("OCR dependencies not available. Install them with: pip install 'litorganizer[ocr]'.")
         return None
 
     try:

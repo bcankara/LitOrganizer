@@ -14,11 +14,11 @@ from typing import Dict, List, Optional, Union, Any, Callable
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import requests
 
-from modules.utils.file_utils import ensure_dir, sanitize_filename
-from modules.utils.safe_fs import safe_move, safe_copy
-from modules.utils import pdf_metadata_extractor as pdf_extractor
-from modules.utils import gemini_client
-from modules.utils.pdf_metadata_extractor import (
+from litorganizer.utils.file_utils import ensure_dir, sanitize_filename
+from litorganizer.utils.safe_fs import safe_move, safe_copy
+from litorganizer.utils import pdf_metadata_extractor as pdf_extractor
+from litorganizer.utils import gemini_client
+from litorganizer.utils.pdf_metadata_extractor import (
     extract_doi,
     get_metadata_from_multiple_sources,
     has_sufficient_metadata,
@@ -27,7 +27,7 @@ from modules.utils.pdf_metadata_extractor import (
     author_display,
     normalize_authors,
 )
-from modules.utils.reference_formatter import create_apa7_citation, create_apa7_reference
+from litorganizer.utils.reference_formatter import create_apa7_citation, create_apa7_reference
 
 
 # Outcome counters (contract C3)

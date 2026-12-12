@@ -1,7 +1,7 @@
 """Tests for the Host guard, Socket.IO origin handling and native_browse."""
 import pytest
 
-from modules.web.security import HostGuardMiddleware
+from litorganizer.web.security import HostGuardMiddleware
 
 
 def _ok_app(environ, start_response):
@@ -75,7 +75,7 @@ def test_env_allowed_hosts(monkeypatch):
 
 @pytest.fixture
 def client():
-    from modules.web.app import create_app
+    from litorganizer.web.app import create_app
     app, _ = create_app()
     return app.test_client()
 
@@ -109,7 +109,7 @@ def test_socketio_origin_check(client):
 
 def test_cors_origins_env(monkeypatch):
     monkeypatch.setenv('LITORGANIZER_CORS_ORIGINS', 'http://a.test,http://b.test')
-    from modules.web.app import create_app
+    from litorganizer.web.app import create_app
     app, _ = create_app()
     c = app.test_client()
     url = '/socket.io/?EIO=4&transport=polling'

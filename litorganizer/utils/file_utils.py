@@ -50,8 +50,8 @@ def setup_logger(debug=False):
     console_handler.setLevel(logging.DEBUG if debug else logging.INFO)
 
     if file_handler is None:
-        log_dir = Path('logs')
-        log_dir.mkdir(exist_ok=True)
+        from litorganizer.utils.paths import logs_dir
+        log_dir = logs_dir()
         log_file = log_dir / f"pdf_citation_tool_{datetime.now().strftime('%Y%m%d_%H%M%S')}.log"
         file_handler = logging.FileHandler(log_file, encoding='utf-8')
         file_handler._litorganizer_kind = 'file'
@@ -70,7 +70,7 @@ def get_version():
         str: Version string
     """
     try:
-        from modules import __version__
+        from litorganizer import __version__
         return __version__
     except ImportError:
         return "0.0.0"
@@ -87,8 +87,9 @@ def get_app_path():
         # Running as compiled executable
         return Path(sys.executable).parent
     else:
-        # Running as script
-        return Path(os.path.abspath(os.path.dirname(os.path.dirname(os.path.dirname(__file__)))))
+        # Running from source or an installed package: the data home
+        from litorganizer.utils.paths import app_home
+        return app_home()
 
 
 def ensure_dir(directory):

@@ -1,5 +1,5 @@
-from modules.core import pdf_renamer
-from modules.core.pdf_renamer import PDFProcessor
+from litorganizer.core import pdf_renamer
+from litorganizer.core.pdf_renamer import PDFProcessor
 import pytest
 
 

@@ -1,6 +1,6 @@
 <div align="center">
 
-  <img src="resources/logo_v2.svg" alt="LitOrganizer Logo" width="480">
+  <img src="https://raw.githubusercontent.com/bcankara/LitOrganizer/main/litorganizer/web/resources/logo_v2.svg" alt="LitOrganizer Logo" width="480">
 
   <br><br>
 
@@ -71,21 +71,21 @@ LitOrganizer automatically renames them to `(Smith, 2024) - Machine Learning in 
   <table>
     <tr>
       <td align="center">
-        <img src="resources/screenshots/SS_01.png" alt="Processing Page" width="420">
+        <img src="https://raw.githubusercontent.com/bcankara/LitOrganizer/main/resources/screenshots/SS_01.png" alt="Processing Page" width="420">
         <br><sub><b>PDF Processing</b> — Real-time progress with Gemini AI panel</sub>
       </td>
       <td align="center">
-        <img src="resources/screenshots/SS_04.png" alt="Statistics Dashboard" width="420">
+        <img src="https://raw.githubusercontent.com/bcankara/LitOrganizer/main/resources/screenshots/SS_04.png" alt="Statistics Dashboard" width="420">
         <br><sub><b>Statistics Dashboard</b> — Performance & accuracy analytics</sub>
       </td>
     </tr>
     <tr>
       <td align="center">
-        <img src="resources/screenshots/SS_03.png" alt="Completion Modal" width="420">
+        <img src="https://raw.githubusercontent.com/bcankara/LitOrganizer/main/resources/screenshots/SS_03.png" alt="Completion Modal" width="420">
         <br><sub><b>Processing Complete</b> — Summary with success rate</sub>
       </td>
       <td align="center">
-        <img src="resources/screenshots/SS_02.png" alt="Keyword Search" width="420">
+        <img src="https://raw.githubusercontent.com/bcankara/LitOrganizer/main/resources/screenshots/SS_02.png" alt="Keyword Search" width="420">
         <br><sub><b>Full-Text Search</b> — Search across all PDFs with export</sub>
       </td>
     </tr>
@@ -191,6 +191,30 @@ your_pdf_folder/
 
 ## 🚀 Quick Start
 
+<details open>
+<summary><b>📦 pip (PyPI)</b></summary>
+
+```bash
+pip install litorganizer
+litorganizer                       # starts the web interface and opens your browser
+litorganizer --cli -d <folder>     # batch mode: process a folder without the web UI
+# equivalent: python -m litorganizer
+```
+
+Requires Python 3.10+. OCR for scanned PDFs is optional: `pip install "litorganizer[ocr]"` (also needs the Tesseract and Poppler programs).
+
+**Where settings and logs live.** In a source checkout (the launchers below) `config/` and `logs/` stay in the repository folder. With `pip install`, LitOrganizer uses a per-user folder:
+
+| System | Folder |
+|:-------|:-------|
+| Windows | `%APPDATA%\LitOrganizer` |
+| macOS | `~/Library/Application Support/LitOrganizer` |
+| Linux | `$XDG_CONFIG_HOME/litorganizer` or `~/.config/litorganizer` |
+
+Set `LITORGANIZER_HOME=/some/folder` to choose another location (it then holds `config/`, `logs/` and `exports/`).
+
+</details>
+
 The launcher scripts handle everything automatically — Python check, virtual environment, dependencies, and server startup.
 
 <details open>
@@ -245,7 +269,7 @@ source .venv/bin/activate        # macOS / Linux
 
 # Install & run
 pip install -r requirements.txt
-python litorganizer.py
+python -m litorganizer
 ```
 
 </details>
@@ -284,10 +308,10 @@ docker run -d -p 127.0.0.1:5000:5000 \
 <summary><b>⌨️ Command Line Mode</b></summary>
 
 ```bash
-python litorganizer.py -d /path/to/pdfs --create-references
+litorganizer -d /path/to/pdfs --create-references   # or: python -m litorganizer ...
 ```
 
-Run `python litorganizer.py --help` for all available options.
+Without `-d`, batch mode reads the `pdf/` folder in the current directory. Run `litorganizer --help` for all available options.
 
 </details>
 
@@ -295,7 +319,7 @@ Run `python litorganizer.py --help` for all available options.
 
 ## ⚙️ Configuration
 
-API settings can be managed on the **Settings** page. Settings saved there are stored in `config/settings.local.json` (not tracked by git). An existing `config/api_keys.json` is still read if no local file exists.
+API settings can be managed on the **Settings** page. Settings saved there are stored in `config/settings.local.json` inside the data folder (the repository folder for source checkouts, the per-user folder for `pip install`; see Quick Start, override with `LITORGANIZER_HOME`). An existing `config/api_keys.json` is still read if no local file exists.
 
 **Network access:** by default only `localhost` and IP addresses are accepted as the Host. To open the app via a host name (NAS, `.local`, Tailscale), set `LITORGANIZER_ALLOWED_HOSTS=name1,name2`. Behind an HTTPS reverse proxy, also set `LITORGANIZER_CORS_ORIGINS=https://your.host`.
 
@@ -329,7 +353,7 @@ API settings can be managed on the **Settings** page. Settings saved there are s
 
 ## 📖 Documentation
 
-For detailed usage instructions, see the **[User Guide](documents/GUIDE.md)** which covers:
+For detailed usage instructions, see the **[User Guide](https://github.com/bcankara/LitOrganizer/blob/main/documents/GUIDE.md)** which covers:
 
 | Topic | Description |
 |:------|:------------|
@@ -428,7 +452,7 @@ ER  -
 
 ## 📋 Changelog
 
-The latest release is **v2.1.0**; see [CHANGELOG.md](CHANGELOG.md) for details.
+The latest release is **v2.1.0**; see [CHANGELOG.md](https://github.com/bcankara/LitOrganizer/blob/main/CHANGELOG.md) for details.
 
 <details>
 <summary><b>v2.0.0 — AI-Powered Web Application</b></summary>
@@ -473,6 +497,14 @@ The latest release is **v2.1.0**; see [CHANGELOG.md](CHANGELOG.md) for details.
 - Local-only operation
 
 </details>
+
+---
+
+## 🚢 Releasing (maintainers)
+
+1. Bump `__version__` in `litorganizer/__init__.py` (the only place; `pyproject.toml` reads it) and update `CHANGELOG.md`.
+2. Create a GitHub release tagged `vX.Y.Z`. The `publish.yml` workflow runs the tests, builds the sdist and wheel, and uploads them to PyPI with Trusted Publishing (no API token stored).
+3. One-time PyPI setup (before the first release, while the project does not exist yet): in your PyPI account go to Publishing and add a pending trusted publisher for project `litorganizer` with owner `bcankara`, repository `LitOrganizer`, workflow `publish.yml`, environment `pypi`.
 
 ---
 

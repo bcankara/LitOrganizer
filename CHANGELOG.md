@@ -2,6 +2,13 @@
 
 ## v2.1.0
 
+### Packaging
+- **PyPI package.** `pip install litorganizer` installs the app; run `litorganizer` (web UI) or `litorganizer --cli -d <folder>`. `python -m litorganizer` works too. OCR packages are an optional extra: `pip install "litorganizer[ocr]"`.
+- **Package rename: `modules` -> `litorganizer`.** Anyone importing the code must change `from modules.x import y` to `from litorganizer.x import y`. The command line entry point moved to `litorganizer/cli.py`; the root `litorganizer.py` stays as a thin launcher for source checkouts.
+- **Per-user settings location for pip installs.** `config/` and `logs/` live in `%APPDATA%\LitOrganizer` (Windows), `~/Library/Application Support/LitOrganizer` (macOS) or `~/.config/litorganizer` (Linux). Source checkouts and Docker keep using the repository folder; `LITORGANIZER_HOME` overrides both.
+- Logos and icons used by the web UI moved to `litorganizer/web/resources` (still served at `/resources/<file>`).
+- Release workflow `.github/workflows/publish.yml` (Trusted Publishing) and a cross-platform test workflow.
+
 ### Behaviour changes
 - **Backup failure skips the file.** If a backup cannot be written, or a move fails, the original PDF stays where it is. Nothing is moved or deleted without a safe copy.
 - **Network errors keep files in place.** When every metadata source is unreachable, the PDF is left in the input folder to retry later instead of being moved to `Unnamed Article`.
@@ -29,12 +36,12 @@
 - Follow-up: Flask 3.x and a newer Docker base image (`python:3.12-slim-bookworm`) are not yet tested.
 
 ### Offline interface
-- Socket.IO client 4.7.4, Tailwind 3.4.17 and the fonts are bundled in `modules/web/static/vendor` (licenses included); the interface no longer loads anything from the internet. Only metadata and Gemini lookups need a connection.
+- Socket.IO client 4.7.4, Tailwind 3.4.17 and the fonts are bundled in `litorganizer/web/static/vendor` (licenses included); the interface no longer loads anything from the internet. Only metadata and Gemini lookups need a connection.
 - The app now opens and prints `http://127.0.0.1:<port>`; `localhost` could resolve to IPv6 where the server does not listen.
 
 ### Known follow-ups
 - Output stays in the input folder; the `./processed` volume in `docker-compose.yml` is unused.
 
 ### Internal
-- Single version source: `modules/__init__.py` (`__version__`).
+- Single version source: `litorganizer/__init__.py` (`__version__`).
 - Added a pytest suite.

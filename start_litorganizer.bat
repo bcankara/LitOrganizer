@@ -143,7 +143,7 @@ echo [4/4] Starting LitOrganizer...
 echo   ─────────────────────────────
 echo.
 
-python litorganizer.py
+python -m litorganizer
 
 :: Cleanup
 echo.

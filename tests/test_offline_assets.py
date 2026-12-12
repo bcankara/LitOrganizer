@@ -3,8 +3,8 @@ import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-TEMPLATES = ROOT / "modules" / "web" / "templates"
-STATIC = ROOT / "modules" / "web" / "static"
+TEMPLATES = ROOT / "litorganizer" / "web" / "templates"
+STATIC = ROOT / "litorganizer" / "web" / "static"
 
 
 def test_templates_load_no_remote_assets():

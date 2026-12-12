@@ -1,6 +1,6 @@
-# Utility Modules (`modules/utils/`)
+# Utility Modules (`litorganizer/utils/`)
 
-This document provides a brief overview of the utility modules found in the `modules/utils/` directory. These modules contain reusable functions and classes that support the core processing and GUI functionalities.
+This document provides a brief overview of the utility modules found in the `litorganizer/utils/` directory. These modules contain reusable functions and classes that support the core processing and GUI functionalities.
 
 ## `pdf_metadata_extractor.py`
 

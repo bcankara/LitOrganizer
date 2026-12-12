@@ -3,7 +3,7 @@ import json
 
 import pytest
 
-from modules.utils.pdf_metadata_extractor import _is_placeholder, load_api_config
+from litorganizer.utils.pdf_metadata_extractor import _is_placeholder, load_api_config
 
 
 def _write(path, data):
@@ -62,7 +62,7 @@ def test_missing_files_create_nothing(tmp_path):
 
 
 def test_save_settings_merges_and_writes_local(tmp_path, monkeypatch):
-    from modules.web import app as webapp
+    from litorganizer.web import app as webapp
     app, _ = webapp.create_app()
     app.config['APP_ROOT'] = str(tmp_path)
     cfg_dir = tmp_path / 'config'

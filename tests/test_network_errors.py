@@ -1,8 +1,8 @@
 import requests
 
-from modules.core import pdf_renamer
-from modules.core.pdf_renamer import PDFProcessor
-from modules.utils import pdf_metadata_extractor as ext
+from litorganizer.core import pdf_renamer
+from litorganizer.core.pdf_renamer import PDFProcessor
+from litorganizer.utils import pdf_metadata_extractor as ext
 
 
 class FakeResp:

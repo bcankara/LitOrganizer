@@ -3,8 +3,8 @@ import types
 
 import pytest
 
-import litorganizer
-from modules.web import app as web_app
+from litorganizer import cli as litorganizer_cli
+from litorganizer.web import app as web_app
 
 
 @pytest.fixture
@@ -173,9 +173,9 @@ def _args(argv):
     import argparse
     import sys
     old = sys.argv
-    sys.argv = ['litorganizer.py'] + argv
+    sys.argv = ["litorganizer"] + argv
     try:
-        return litorganizer.process_command_line()
+        return litorganizer_cli.process_command_line()
     finally:
         sys.argv = old
 
@@ -187,7 +187,7 @@ def _args(argv):
     (['-d', 'x', '--web'], 'web'),
 ])
 def test_select_mode(argv, mode):
-    assert litorganizer.select_mode(_args(argv)) == mode
+    assert litorganizer_cli.select_mode(_args(argv)) == mode
 
 
 # ---- processing_error end to end (Socket.IO test client) ---------------------

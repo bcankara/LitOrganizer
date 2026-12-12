@@ -1,10 +1,10 @@
-"""Tests for modules/utils/gemini_client.py (no network)."""
+"""Tests for litorganizer/utils/gemini_client.py (no network)."""
 import json
 
 import pytest
 import requests
 
-from modules.utils import gemini_client as gc
+from litorganizer.utils import gemini_client as gc
 
 KEY = "AIzaSyTESTKEY1234567890abcdefghijkl"
 

@@ -15,8 +15,8 @@ The goal of this documentation is to serve as a reference for:
 This documentation is organized into several files:
 
 *   **`README.md`**: (This file) Provides an overview of the documentation and the project.
-*   **`main_flow.md`**: Describes the main application entry point (`litorganizer.py`), argument parsing, and the choice between CLI and web execution. Includes a high-level flowchart.
-*   **`pdf_processing.md`**: Details the core PDF processing logic found in `modules/core/pdf_renamer.py`. Covers DOI extraction, Gemini AI fallback, metadata fetching, file renaming, backup creation, error handling, and categorization. Includes flowcharts and code snippets.
+*   **`main_flow.md`**: Describes the main application entry point (`litorganizer/cli.py`), argument parsing, and the choice between CLI and web execution. Includes a high-level flowchart.
+*   **`pdf_processing.md`**: Details the core PDF processing logic found in `litorganizer/core/pdf_renamer.py`. Covers DOI extraction, Gemini AI fallback, metadata fetching, file renaming, backup creation, error handling, and categorization. Includes flowcharts and code snippets.
 *   **`keyword_search.md`**: Describes the keyword search functionality, including text extraction, search algorithms, and result presentation. Includes flowcharts and code snippets.
 *   **`utils.md`**: Briefly covers the utility modules used throughout the project (e.g., metadata extraction helpers, file utilities, reference formatting).
 *   **`Key_Algorithms_LitOrganizer.md`**: In-depth analysis of the key algorithms used in the project.

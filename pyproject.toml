@@ -1,0 +1,104 @@
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[project]
+name = "litorganizer"
+dynamic = ["version"]
+description = "Organize academic PDF libraries: extract DOIs, fetch citation metadata from open scholarly APIs and rename files in APA7 style"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.10"
+authors = [
+    { name = "Burak Can Kara", email = "burakcan.kara@amasya.edu.tr" },
+]
+keywords = [
+    "pdf",
+    "doi",
+    "citation",
+    "bibliography",
+    "reference management",
+    "literature review",
+    "apa7",
+    "crossref",
+    "openalex",
+    "academic",
+]
+classifiers = [
+    "Development Status :: 5 - Production/Stable",
+    "Intended Audience :: Science/Research",
+    "Intended Audience :: Education",
+    "Framework :: Flask",
+    "Topic :: Scientific/Engineering :: Information Analysis",
+    "Topic :: Text Processing",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Operating System :: OS Independent",
+]
+# Same minimums as requirements.txt. pytesseract and pdf2image are imported
+# lazily (OCR_AVAILABLE flag), so OCR is an optional extra.
+dependencies = [
+    "Flask>=2.3.2",
+    "Flask-SocketIO>=5.5.0",
+    "requests>=2.32.4",
+    "pdfplumber>=0.10.3",
+    "PyMuPDF>=1.25.0",
+    "Pillow>=10.3.0",
+    "pandas>=2.0.0",
+    "openpyxl>=3.1.0",
+    "python-docx>=1.1.0",
+]
+
+[project.optional-dependencies]
+ocr = [
+    "pytesseract>=0.3.10",
+    "pdf2image>=1.17.0",
+]
+dev = [
+    "pytest>=8.0",
+]
+
+[project.scripts]
+litorganizer = "litorganizer.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/bcankara/LitOrganizer"
+Repository = "https://github.com/bcankara/LitOrganizer"
+Issues = "https://github.com/bcankara/LitOrganizer/issues"
+Changelog = "https://github.com/bcankara/LitOrganizer/blob/main/CHANGELOG.md"
+Paper = "https://doi.org/10.1016/j.softx.2025.102198"
+
+[tool.hatch.version]
+path = "litorganizer/__init__.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["litorganizer"]
+
+[tool.hatch.build.targets.sdist]
+include = [
+    "/litorganizer",
+    "/tests",
+    "/config/api_keys.template.json",
+    "/README.md",
+    "/LICENSE",
+    "/CHANGELOG.md",
+    "/pyproject.toml",
+    "/requirements.txt",
+    "/requirements-dev.txt",
+    "/constraints.txt",
+    "/pytest.ini",
+]
+exclude = [
+    "logs",
+    "*.log",
+    "*.pdf",
+    "*.pyc",
+    "__pycache__",
+    "config/settings.local.json",
+    "config/api_keys.json",
+    "tests/CONTRACTS.md",
+]

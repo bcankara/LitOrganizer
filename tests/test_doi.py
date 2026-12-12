@@ -1,8 +1,8 @@
 """DOI normalization and extraction (no network)."""
 import pytest
 
-from modules.utils import pdf_metadata_extractor as ext
-from modules.utils.pdf_metadata_extractor import (
+from litorganizer.utils import pdf_metadata_extractor as ext
+from litorganizer.utils.pdf_metadata_extractor import (
     PDFEncryptedError, PDFReadError, extract_doi, find_doi_in_pages, normalize_doi,
 )
 

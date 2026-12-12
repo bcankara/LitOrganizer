@@ -1,5 +1,5 @@
 """APA7 reference formatting (no network)."""
-from modules.utils.reference_formatter import (
+from litorganizer.utils.reference_formatter import (
     create_apa7_citation, create_apa7_reference, format_author_name, format_authors_for_reference,
 )
 

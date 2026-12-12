@@ -3,9 +3,9 @@ import threading
 
 import pytest
 
-from modules.core import pdf_renamer
-from modules.core.pdf_renamer import PDFProcessor, fit_filename_to_path
-from modules.utils import pdf_metadata_extractor as ext
+from litorganizer.core import pdf_renamer
+from litorganizer.core.pdf_renamer import PDFProcessor, fit_filename_to_path
+from litorganizer.utils import pdf_metadata_extractor as ext
 
 GEM_CFG = {"gemini": {"enabled": True, "api_key": "real-key", "model": "gemini-x"}}
 
@@ -378,7 +378,7 @@ def test_xlsx_formula_cells_are_escaped(tmp_path):
 
 
 def test_fit_filename_limits_bytes():
-    from modules.core.pdf_renamer import fit_filename_to_path, MAX_NAME_BYTES
+    from litorganizer.core.pdf_renamer import fit_filename_to_path, MAX_NAME_BYTES
     name = "(" + "李" * 5 + ", 2020) - " + "中" * 80 + ".pdf"
     fitted = fit_filename_to_path("/tmp/x", name)
     assert len(fitted.encode("utf-8")) <= MAX_NAME_BYTES

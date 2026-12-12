@@ -1,6 +1,6 @@
 """Metadata sources, source chain and Crossref title search (network mocked)."""
 
-from modules.utils import pdf_metadata_extractor as ext
+from litorganizer.utils import pdf_metadata_extractor as ext
 
 CFG = {
     "openalex": {"enabled": True}, "crossref": {"enabled": True}, "datacite": {"enabled": True},

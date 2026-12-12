@@ -1,6 +1,6 @@
 import json
 
-from modules.utils.pdf_metadata_extractor import load_api_config
+from litorganizer.utils.pdf_metadata_extractor import load_api_config
 
 
 def test_corrupt_local_settings_falls_back_to_legacy(tmp_path):

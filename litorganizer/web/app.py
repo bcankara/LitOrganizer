@@ -22,14 +22,15 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from flask import Flask, render_template, request, jsonify, send_file, send_from_directory
 from flask_socketio import SocketIO, emit
 
-from modules.core.pdf_renamer import PDFProcessor
-from modules.utils.file_utils import ensure_dir, get_version
-from modules.utils.pdf_metadata_extractor import load_api_config, extract_doi, deep_merge
-from modules.web.security import HostGuardMiddleware
+from litorganizer.core.pdf_renamer import PDFProcessor
+from litorganizer.utils.file_utils import ensure_dir, get_version
+from litorganizer.utils.pdf_metadata_extractor import load_api_config, extract_doi, deep_merge
+from litorganizer.web.security import HostGuardMiddleware
+from litorganizer.utils.paths import app_home, logs_dir, is_source_checkout, PACKAGE_PARENT
 
 try:  # The Gemini client is a separate module (contract C2)
-    from modules.utils import gemini_client
-    from modules.utils.gemini_client import (
+    from litorganizer.utils import gemini_client
+    from litorganizer.utils.gemini_client import (
         list_gemini_models, choose_default_model,
         GeminiError, GeminiAuthError, GeminiQuotaError,
         GeminiModelNotFound, GeminiNetworkError,
@@ -215,7 +216,8 @@ def gemini_run_summary(client_module) -> Optional[str]:
 
 def create_app() -> tuple:
     """Create and configure the Flask application with SocketIO."""
-    app_root = Path(__file__).resolve().parent.parent.parent
+    app_root = app_home()
+    resources_dir = Path(__file__).resolve().parent / 'resources'
     
     app = Flask(
         __name__,
@@ -224,6 +226,8 @@ def create_app() -> tuple:
     )
     app.config['SECRET_KEY'] = 'litorganizer-local-key'
     app.config['APP_ROOT'] = str(app_root)
+    # Starting point of the folder picker: the checkout, or the user's home for pip installs
+    app.config['BROWSE_ROOT'] = str(app_root if is_source_checkout() else Path.home())
     app.config['TEMPLATES_AUTO_RELOAD'] = True
     app.config['SEND_FILE_MAX_AGE_DEFAULT'] = 0
     app.jinja_env.auto_reload = True
@@ -241,7 +245,7 @@ def create_app() -> tuple:
     # Serve the resources folder (logos, icons, etc.)
     @app.route('/resources/<path:filename>')
     def serve_resource(filename):
-        return send_from_directory(str(app_root / 'resources'), filename)
+        return send_from_directory(str(resources_dir), filename)
     
     # -----------------------------------------------------------------------
     # Shared state
@@ -541,7 +545,7 @@ def create_app() -> tuple:
         
         if not path_str:
             # Default to the application root directory
-            path_str = app.config['APP_ROOT']
+            path_str = app.config.get('BROWSE_ROOT') or app.config['APP_ROOT']
         
         p = Path(path_str)
         if not p.exists() or not p.is_dir():
@@ -656,7 +660,7 @@ def create_app() -> tuple:
             return jsonify({'error': 'No results to export'}), 400
         
         export_dir = Path(app.config['APP_ROOT']) / 'exports'
-        export_dir.mkdir(exist_ok=True)
+        export_dir.mkdir(parents=True, exist_ok=True)
         
         if fmt == 'xlsx':
             import pandas as pd
@@ -1224,12 +1228,13 @@ def launch_web(logger: Optional[logging.Logger] = None, port: int = 5000):
         logger: Optional logger instance
         port: Port number (default 5000)
     """
-    app_root = Path(__file__).resolve().parent.parent.parent
-    os.chdir(app_root)
+    app_root = app_home()
+    if is_source_checkout():
+        # Source checkout: relative paths resolve against the repository root
+        os.chdir(PACKAGE_PARENT)
     
     # Setup logging
-    log_dir = app_root / 'logs'
-    log_dir.mkdir(exist_ok=True)
+    log_dir = logs_dir()
     
     current_time = datetime.now().strftime('%Y%m%d_%H%M%S')
     log_file = log_dir / f'web_{current_time}.log'
