@@ -8,7 +8,7 @@
 
   <br>
 
-  [![Version](https://img.shields.io/badge/Version-2.0.0-0969da?style=for-the-badge)](https://github.com/bcankara/LitOrganizer/releases)
+  [![Version](https://img.shields.io/badge/Version-2.1.0-0969da?style=for-the-badge)](https://github.com/bcankara/LitOrganizer/releases)
   [![Python](https://img.shields.io/badge/Python-3.10+-3776ab?style=for-the-badge&logo=python&logoColor=white)](https://www.python.org)
   [![License: MIT](https://img.shields.io/badge/License-MIT-97ca00?style=for-the-badge)](https://opensource.org/licenses/MIT)
   [![Platform](https://img.shields.io/badge/Platform-Win%20%7C%20Mac%20%7C%20Linux-555?style=for-the-badge)]()
@@ -299,6 +299,10 @@ API settings can be managed on the **Settings** page. Settings saved there are s
 
 **Network access:** by default only `localhost` and IP addresses are accepted as the Host. To open the app via a host name (NAS, `.local`, Tailscale), set `LITORGANIZER_ALLOWED_HOSTS=name1,name2`. Behind an HTTPS reverse proxy, also set `LITORGANIZER_CORS_ORIGINS=https://your.host`.
 
+**Other options:** `LITORGANIZER_NO_BROWSER=1` stops the app from opening a browser window on start (always the case inside Docker).
+
+**File safety:** if a metadata service cannot be reached (network error), the PDF stays where it is and can be retried later; it is not moved to `Unnamed Article`. Backups are never overwritten (older backups are kept under a new name), and if a backup or a move fails the original file is left untouched.
+
 | API | Status | Requires |
 |:----|:------:|:--------:|
 | Crossref | ✅ Enabled | — |
@@ -314,9 +318,10 @@ API settings can be managed on the **Settings** page. Settings saved there are s
 <summary><b>🤖 Enable Gemini AI</b></summary>
 
 1. Open the **Settings** page in LitOrganizer
-2. Toggle **Google Gemini Flash** on
+2. Toggle **Google Gemini** on
 3. Enter your free API key from [Google AI Studio](https://aistudio.google.com/apikey)
-4. Save — Gemini AI will be used as fallback when DOI extraction fails
+4. Choose a model under **Settings > Gemini > Model**. The list is fetched from Google; if you leave it empty, a recommended Flash model is picked automatically
+5. Save — Gemini AI will be used as fallback when DOI extraction fails
 
 </details>
 
@@ -343,7 +348,7 @@ For detailed usage instructions, see the **[User Guide](documents/GUIDE.md)** wh
 | Layer | Technologies |
 |:------|:-------------|
 | **Backend** | Python · Flask · Flask-SocketIO · PyMuPDF · pdfplumber |
-| **AI** | Google Gemini Flash 2.0 API |
+| **AI** | Google Gemini API (selectable model) |
 | **Frontend** | Tailwind CSS · Socket.IO Client · SVG Progress Rings · Native OS Dialog |
 | **Data Export** | pandas · openpyxl · python-docx |
 
@@ -423,8 +428,10 @@ ER  -
 
 ## 📋 Changelog
 
+The latest release is **v2.1.0**; see [CHANGELOG.md](CHANGELOG.md) for details.
+
 <details>
-<summary><b>v2.0.0 — AI-Powered Web Application (Latest)</b></summary>
+<summary><b>v2.0.0 — AI-Powered Web Application</b></summary>
 
 > **Major Release:** Complete redesign from PyQt5 desktop app to Flask + Socket.IO web application with Google Gemini AI integration.
 

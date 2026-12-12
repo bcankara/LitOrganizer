@@ -1,6 +1,6 @@
 # LitOrganizer User Guide
 
-> **LitOrganizer v2.0.0** — Academic PDF Management Platform  
+> **LitOrganizer v2.1.0** — Academic PDF Management Platform  
 > Last updated: February 2026
 
 ---
@@ -29,7 +29,7 @@ LitOrganizer is an automated academic PDF management tool that **extracts metada
 | Feature | Description |
 |---------|-------------|
 | **Automated Naming** | DOI extraction, multi-API metadata retrieval, and AI-powered fallback |
-| **AI-Powered** | Google Gemini Flash integration for intelligent metadata extraction |
+| **AI-Powered** | Google Gemini integration (selectable model) for intelligent metadata extraction |
 | **Full-Text Search** | Keyword search across entire PDF collections with regex support |
 
 ### Quick Start
@@ -97,12 +97,12 @@ PDF File
 
 ## 3. Gemini AI Integration
 
-An advanced system that uses **Google Gemini Flash 2.0** AI to automatically extract title, author, and year information from PDFs where DOI could not be found.
+An advanced system that uses a **Google Gemini** model (selectable in Settings) to automatically extract title, author, and year information from PDFs where DOI could not be found.
 
 ### How It Works
 
 1. **Text Extraction** — Text is extracted from the first 2 pages using `pdfplumber`
-2. **AI Analysis** — Text is sent to Gemini Flash API. AI understands academic structure and extracts metadata
+2. **AI Analysis** — Text is sent to the selected Gemini model. AI understands academic structure and extracts metadata
 3. **Validation** — AI result is validated via Crossref API. If no match, the file is named using AI data
 
 ### AI Response Format
@@ -120,9 +120,12 @@ An advanced system that uses **Google Gemini Flash 2.0** AI to automatically ext
 | Setting | Details |
 |---------|---------|
 | **API Key** | Get a free key at [Google AI Studio](https://aistudio.google.com/apikey) |
-| **Free Tier** | 15 requests/minute, 1,500 requests/day |
-| **Model** | `gemini-2.0-flash` |
+| **Free Tier** | Limits depend on the selected model and your Google account; see Google AI Studio for current quotas |
+| **Model** | Settings → Gemini → Model. The list is fetched from Google; when empty, a recommended Flash model is chosen automatically |
+| **Storage** | Saved to `config/settings.local.json` (not tracked by git) |
 | **Activation** | Settings → AI-Powered Extraction → Toggle ON + paste API Key |
+
+> ℹ️ **Network errors:** if the metadata services cannot be reached, the PDF stays in place for a later retry instead of being moved to `Unnamed Article/`. Backups are never overwritten.
 
 > ⚠️ **Note:** If Gemini AI is disabled or no API key is provided, files without DOI will be moved directly to `Unnamed Article/`.
 

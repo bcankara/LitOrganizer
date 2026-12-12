@@ -5,7 +5,7 @@ Automated Academic PDF Organization & Search — Powered by AI
 ## What's New in v2
 
 - **Web Interface**: No more X11/GUI forwarding — access via browser at `http://localhost:5000`
-- **AI Fallback**: Google Gemini Flash 2.0 for PDFs without DOI
+- **AI Fallback**: a selectable Google Gemini model for PDFs without DOI
 - **Full-text Search**: Keyword search across your entire PDF collection with context
 - **Export Results**: Download search results as Excel or Word
 - **More APIs**: OpenAlex, Crossref, DataCite, Europe PMC, Semantic Scholar, Scopus, Unpaywall
@@ -13,7 +13,7 @@ Automated Academic PDF Organization & Search — Powered by AI
 ## Quick Start
 
 ```bash
-docker run -d -p 5000:5000 -v $(pwd)/pdfs:/app/pdf bcankara/litorganizer:v2
+docker run -d -p 127.0.0.1:5000:5000 -v $(pwd)/pdfs:/app/pdf bcankara/litorganizer:v2
 ```
 
 Then open your browser at **http://localhost:5000**
@@ -25,7 +25,7 @@ services:
   litorganizer:
     image: bcankara/litorganizer:v2
     ports:
-      - "5000:5000"
+      - "127.0.0.1:5000:5000"   # localhost only; use "5000:5000" for LAN access
     volumes:
       - ./pdfs:/app/pdf
       - ./processed:/app/processed
@@ -45,13 +45,13 @@ docker compose up -d
 | Path | Description |
 |------|-------------|
 | `/app/pdf` | Input directory — place your PDF files here |
-| `/app/processed` | Output directory for renamed/organized files |
+| `/app/processed` | Not used for output at the moment: renamed files stay in the input folder (`/app/pdf`) |
 | `/app/logs` | Log files |
-| `/app/config` | `api_keys.json` — persist your API key settings |
+| `/app/config` | `settings.local.json` — persist your settings and API keys |
 
 ## API Keys (Optional)
 
-To enable AI fallback and additional metadata sources, mount a `config/api_keys.json`:
+To enable AI fallback and additional metadata sources, put a `config/settings.local.json` (a legacy `api_keys.json` is still read) in the mounted config folder:
 
 ```json
 {
@@ -67,6 +67,9 @@ Or configure keys directly from the **Settings** page in the web UI.
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `LITORGANIZER_HOST` | `0.0.0.0` | Bind address |
+| `LITORGANIZER_ALLOWED_HOSTS` | (empty) | Extra host names accepted in the Host header (default: localhost and IPs only) |
+| `LITORGANIZER_CORS_ORIGINS` | (empty) | Extra allowed Socket.IO origins (e.g. behind an HTTPS proxy) |
+| `LITORGANIZER_NO_BROWSER` | (empty) | Set to `1` to never open a browser window (already skipped inside containers) |
 
 ## Source Code
 

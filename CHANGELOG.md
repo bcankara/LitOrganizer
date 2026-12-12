@@ -1,0 +1,37 @@
+# Changelog
+
+## v2.1.0
+
+### Behaviour changes
+- **Backup failure skips the file.** If a backup cannot be written, or a move fails, the original PDF stays where it is. Nothing is moved or deleted without a safe copy.
+- **Network errors keep files in place.** When every metadata source is unreachable, the PDF is left in the input folder to retry later instead of being moved to `Unnamed Article`.
+- **Settings file location.** Settings saved in the web UI go to `config/settings.local.json` (untracked by git). `config/api_keys.json` is still read as a legacy fallback but is no longer written. `config/api_keys.template.json` is the shipped template.
+- **Docker port default.** `docker-compose.yml` and the README publish the port on `127.0.0.1` only. Use `-p 5000:5000` for LAN access.
+- **Host restriction.** Only `localhost`, `*.localhost` and IP literals are accepted as the Host header. Add other names with `LITORGANIZER_ALLOWED_HOSTS=name1,name2`.
+- **Socket.IO origins.** Cross-origin Socket.IO connections are no longer allowed by default; widen with `LITORGANIZER_CORS_ORIGINS`.
+- `/api/native_browse` and `/settings/save` now require a JSON request body.
+- **CLI mode selection.** `-v` and `--port` alone now start the web interface; use the new `--cli` flag (or `-d`, `--no-backups`, `--use-ocr`, `--create-references`) for command-line processing. `--web` always wins.
+- **Search scope.** Search now also covers the `Named Article` folder and finds `.PDF` files (case-insensitive); `backups/` is still skipped.
+- **Excel export.** Cells that start with `=`, `+`, `-` or `@` get a leading `'` (visible in the cell) to prevent formula injection.
+- **Statistics page.** Metrics were reworked: DOI detection rate and metadata quality are now computed from real results.
+- No browser window is opened inside a container or when `LITORGANIZER_NO_BROWSER=1`.
+
+### Fixed
+- PDFs can no longer overwrite each other when processed in parallel: unique names are reserved under a lock and files are published without clobbering. Older backups are never overwritten.
+- Gemini: the model is selectable (Settings > Gemini > Model); the list is fetched from Google and a recommended Flash model is used when empty. Docs no longer name a fixed model.
+
+### Dependencies
+- `requests>=2.32.4` (was 2.31.0): fixes CVE-2024-35195 and CVE-2024-47081.
+- `Pillow>=10.3.0` (was 10.0.0): fixes CVE-2023-50447 and later image-parsing issues.
+- New `constraints.txt` lists the exact versions tested together.
+- `constraints.txt` also pins Werkzeug, python-socketio and python-engineio.
+- Launchers only store the requirements hash after `pip install -r requirements.txt` succeeded, so failed upgrades are retried.
+- Follow-up: Flask 3.x and a newer Docker base image (`python:3.12-slim-bookworm`) are not yet tested.
+
+### Known follow-ups
+- Socket.IO, Tailwind and fonts are still loaded from CDNs (offline use shows an unstyled page).
+- Output stays in the input folder; the `./processed` volume in `docker-compose.yml` is unused.
+
+### Internal
+- Single version source: `modules/__init__.py` (`__version__`).
+- Added a pytest suite.

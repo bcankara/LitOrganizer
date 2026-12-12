@@ -26,7 +26,7 @@ This documentation is organized into several files:
 LitOrganizer is a tool designed to help users organize their academic literature (PDF files) efficiently. Its main features include:
 
 1.  **Automatic Renaming:** Extracts Digital Object Identifiers (DOIs) from PDFs, fetches metadata from various online sources (Crossref, OpenAlex, DataCite, etc.), and renames files based on a standardized citation format (APA7).
-2.  **Gemini AI Fallback:** When DOI extraction fails, sends the first page text to Google Gemini Flash 2.0 for AI-powered title/author extraction and validates via Crossref.
+2.  **Gemini AI Fallback:** When DOI extraction fails, sends the first page text to a selectable Google Gemini model (Settings > Gemini > Model) for AI-powered title/author extraction and validates via Crossref.
 3.  **Categorization:** Optionally categorizes the renamed files into subfolders based on metadata like journal, author, year, or subject.
 4.  **Backup:** Creates backups of original files before renaming or moving them.
 5.  **Error Handling:** Moves files that cannot be processed (e.g., missing DOI, insufficient metadata, encrypted PDFs) to a separate "Unnamed Article" directory.

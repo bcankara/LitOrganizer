@@ -1,5 +1,7 @@
 # LitOrganizer v2 - Web Interface Docker Image
 # Multi-platform: linux/amd64, linux/arm64
+# TODO: move to python:3.12-slim-bookworm (see FIX_PLAN 5.2); needs a Docker build to verify.
+# TODO: install with constraints.txt (the tested set) once the image can be rebuilt and checked.
 FROM python:3.11-slim
 
 # Install system dependencies (OCR + PDF rendering)

@@ -2,12 +2,14 @@
 # Core
 Flask>=2.3.2
 Flask-SocketIO>=5.5.0
-requests>=2.31.0
+# requests>=2.32.4: fixes CVE-2024-35195 and CVE-2024-47081
+requests>=2.32.4
 
 # PDF Processing
 pdfplumber>=0.10.3
 PyMuPDF>=1.25.0
-Pillow>=10.0.0
+# Pillow>=10.3.0: fixes CVE-2023-50447 and later image-parsing issues
+Pillow>=10.3.0
 
 # Export (Excel & Word)
 pandas>=2.0.0
