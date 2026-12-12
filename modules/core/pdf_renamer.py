@@ -7,7 +7,6 @@ bibliographic information such as authors, year, and title.
 """
 
 import os
-import shutil
 import logging
 from pathlib import Path
 from typing import Dict, List, Optional, Union, Any
@@ -15,6 +14,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 import requests
 
 from modules.utils.file_utils import ensure_dir, sanitize_filename
+from modules.utils.safe_fs import safe_move, safe_copy
 from modules.utils import pdf_metadata_extractor as pdf_extractor
 from modules.utils.pdf_metadata_extractor import (
     extract_doi,
@@ -226,8 +226,12 @@ class PDFProcessor:
             if not doi:
                 logger.warning(f"No DOI found in {filename}. Attempting content-based fallback...")
                 fallback_result = self._process_doi_fallback(file_path)
-                if fallback_result:
+                if fallback_result is True:
                     return True
+                if fallback_result is None:
+                    # Backup or move failed: file is still in its original place; retry next run
+                    logger.error(f"DOI fallback could not back up or move {filename}. File left in place; it will be retried on the next run.")
+                    return False
                 # Fallback failed, move to unnamed
                 logger.warning(f"DOI fallback also failed for {filename}. Moving to Unnamed.")
                 if self.move_problematic:
@@ -244,8 +248,8 @@ class PDFProcessor:
                     metadata_source = metadata.get('source', 'Unknown API')
             except requests.exceptions.RequestException as e_api:
                 logger.error(f"API Error (network/http): Failed to fetch metadata for DOI {doi}: {e_api}")
-                if self.move_problematic:
-                    self._move_to_problematic(file_path, "API_Error")
+                # Transient network/API problem: leave the file in place so it is retried on the next run
+                logger.warning(f"Network error for {filename} (DOI {doi}): file left in place, NOT moved to Unnamed Article; it will be retried on the next run.")
                 return False
             except Exception as e_meta_fetch: # Catch other potential errors during metadata fetching
                 logger.error(f"Error fetching metadata for DOI {doi}: {e_meta_fetch}", exc_info=True)
@@ -272,20 +276,12 @@ class PDFProcessor:
             logger.debug(f"[BACKUP] Step 5 reached for {filename}. create_backups={self.create_backups}, backup_dir={self.backup_dir}")
             if self.create_backups and self.backup_dir:
                 try:
-                    backup_path = self.backup_dir / file_path.name
                     ensure_dir(self.backup_dir)
-                    logger.debug(f"[BACKUP] Attempting copy: {file_path} -> {backup_path}")
-                    logger.debug(f"[BACKUP] Source exists: {file_path.exists()}, Source size: {file_path.stat().st_size if file_path.exists() else 'N/A'}")
-                    if backup_path.exists():
-                        logger.warning(f"Backup file already exists, overwriting: {backup_path}")
-                    shutil.copy2(file_path, backup_path)
+                    backup_path = safe_copy(file_path, self.backup_dir, file_path.name)
                     logger.info(f"[BACKUP OK] Created backup: {backup_path} (size: {backup_path.stat().st_size})")
-                except (OSError, IOError, PermissionError) as e_backup:
-                     logger.error(f"[BACKUP FAIL] File System Error: Failed to create backup for {file_path.name}: {e_backup}")
-                     # Continue processing even if backup fails
-                except Exception as e_backup_generic:
-                     logger.error(f"[BACKUP FAIL] Error creating backup for {file_path.name}: {e_backup_generic}")
-                     # Continue processing
+                except Exception as e_backup:
+                    logger.error(f"[BACKUP FAIL] Failed to create backup for {file_path.name}: {e_backup}. Original left in place, file not processed.")
+                    return False
             else:
                 logger.warning(f"[BACKUP SKIP] Backup disabled for {filename}. create_backups={self.create_backups}, backup_dir={self.backup_dir}")
             
@@ -304,31 +300,16 @@ class PDFProcessor:
                 return False # Main operation failed
 
             try:
-                # Check and handle filename conflicts
-                counter = 1
-                temp_output_path = output_path_named
-                while temp_output_path.exists():
-                    logger.warning(f"Target file exists in Named Article: {temp_output_path}. Appending counter.")
-                    # new_filename_base: name without extension from format_filename
-                    temp_output_path = target_dir_named / f"{new_filename_base}_{counter}{file_path.suffix}"
-                    counter += 1
-                output_path_named = temp_output_path # Original name if no conflict, numbered if conflict
-
-                # Move original file to Named Article directory (with renaming)
-                shutil.move(str(file_path), str(output_path_named))
+                # Move original file to Named Article directory (unique name, never overwrites)
+                output_path_named = safe_move(file_path, target_dir_named, new_filename)
                 logger.info(f"Successfully moved original file to Named Article: {output_path_named}")
                 final_output_path = output_path_named # Store path after successful move
 
             except (OSError, IOError, PermissionError) as e_rename:
-                logger.error(f"File System Error (move to Named): Failed to move {file_path.name} to {output_path_named}: {e_rename}")
-                if self.move_problematic:
-                     # Original file should still be in place, move to problematic
-                     self._move_to_problematic(file_path, "Move_Named_Error")
+                logger.error(f"File System Error (move to Named): Failed to move {file_path.name} to {output_path_named}: {e_rename}. Original left in place.")
                 return False # Main operation failed
             except Exception as e_rename_generic:
-                 logger.error(f"Error moving file {file_path.name} to {output_path_named}: {e_rename_generic}", exc_info=True)
-                 if self.move_problematic:
-                      self._move_to_problematic(file_path, "Move_Named_Generic_Error")
+                 logger.error(f"Error moving file {file_path.name} to {output_path_named}: {e_rename_generic}. Original left in place.", exc_info=True)
                  return False # Main operation failed
 
 
@@ -616,7 +597,7 @@ class PDFProcessor:
                 destination_path = category_target_folder / target_filename
                 
                 # Copy the file from the 'Named Article' directory
-                shutil.copy2(source_file_path, destination_path)
+                destination_path = safe_copy(source_file_path, category_target_folder, target_filename)
                 self.logger.info(f"Successfully categorized (copied) to 'by_{category_type}': {destination_path}")
                 
                 # --- Update categorization statistics --- 
@@ -647,7 +628,7 @@ class PDFProcessor:
              
         return at_least_one_category_created
     
-    def _process_doi_fallback(self, file_path: Path) -> bool:
+    def _process_doi_fallback(self, file_path: Path) -> Optional[bool]:
         """
         DOI fallback: extract metadata from PDF content, then try Crossref title search.
         
@@ -662,7 +643,9 @@ class PDFProcessor:
             file_path (Path): Path to the PDF file
             
         Returns:
-            bool: True if file was successfully named and moved
+            Optional[bool]: True if the file was named and moved; False if nothing usable was
+            found (caller may move it to Unnamed); None if the backup or move failed and the
+            file must be left in place.
         """
         logger = self.logger
         filename = file_path.name
@@ -763,7 +746,7 @@ class PDFProcessor:
             logger.error(f"[DOI FALLBACK] Error during fallback processing for {filename}: {e}", exc_info=True)
             return False
     
-    def _move_to_fallback_dir(self, file_path: Path, new_filename: str, new_filename_base: str, target_dir: Path, dir_label: str) -> bool:
+    def _move_to_fallback_dir(self, file_path: Path, new_filename: str, new_filename_base: str, target_dir: Path, dir_label: str) -> Optional[bool]:
         """
         Move a file to a fallback directory (Named Article or AI Named Content)
         with backup support.
@@ -776,40 +759,32 @@ class PDFProcessor:
             dir_label (str): Label for logging
             
         Returns:
-            bool: True if move was successful
+            Optional[bool]: True if move was successful; None if the backup or move failed
+            (original left in place)
         """
         logger = self.logger
         
         try:
             ensure_dir(target_dir)
             
-            # Create backup before moving
+            # Create backup before moving; if it fails, leave the original untouched
             if self.create_backups and self.backup_dir:
                 try:
                     ensure_dir(self.backup_dir)
-                    backup_path = self.backup_dir / file_path.name
-                    if backup_path.exists():
-                        logger.warning(f"Backup file already exists, overwriting: {backup_path}")
-                    shutil.copy2(file_path, backup_path)
+                    backup_path = safe_copy(file_path, self.backup_dir, file_path.name)
                     logger.info(f"[BACKUP OK] Created backup: {backup_path}")
                 except Exception as e_backup:
-                    logger.error(f"[BACKUP FAIL] Error creating backup for {file_path.name}: {e_backup}")
-            
-            # Handle filename conflicts
-            output_path = target_dir / new_filename
-            counter = 1
-            while output_path.exists():
-                output_path = target_dir / f"{new_filename_base}_{counter}{file_path.suffix}"
-                counter += 1
-            
-            # Move file
-            shutil.move(str(file_path), str(output_path))
+                    logger.error(f"[BACKUP FAIL] Error creating backup for {file_path.name}: {e_backup}. Original left in place.")
+                    return None
+
+            # Move file (unique name, never overwrites)
+            output_path = safe_move(file_path, target_dir, new_filename)
             logger.info(f"[DOI FALLBACK] Moved to {dir_label}: {output_path}")
             return True
             
         except Exception as e:
-            logger.error(f"[DOI FALLBACK] Error moving file to {dir_label}: {e}", exc_info=True)
-            return False
+            logger.error(f"[DOI FALLBACK] Error moving file to {dir_label}: {e}. Original left in place.", exc_info=True)
+            return None
 
     def _move_to_problematic(self, file_path: Path, reason_tag: str) -> None:
          """ Helper function to move a file to the problematic directory. """
@@ -818,18 +793,8 @@ class PDFProcessor:
 
          try:
              ensure_dir(self.problematic_dir)
-             target_path = self.problematic_dir / f"ERROR_{reason_tag}_{file_path.name}"
-             
-             if not target_path.exists():
-                 shutil.copy2(file_path, target_path) # Copy first
-                 self.logger.info(f"Moved file with {reason_tag} to Unnamed Article: {target_path}")
-                 try:
-                     file_path.unlink() # Then delete original
-                     self.logger.debug(f"Removed original file {file_path.name} after moving due to {reason_tag}.")
-                 except Exception as e_unlink:
-                     self.logger.error(f"File System Error (unlink): Failed to remove original {file_path} after moving for {reason_tag}: {e_unlink}")
-             else:
-                 self.logger.warning(f"File {file_path.name} already exists in problematic dir as {target_path} (reason: {reason_tag}), skipping move.")
+             target_path = safe_move(file_path, self.problematic_dir, f"ERROR_{reason_tag}_{file_path.name}")
+             self.logger.info(f"Moved file with {reason_tag} to Unnamed Article: {target_path}")
          except (OSError, IOError, PermissionError) as e_move:
              self.logger.error(f"File System Error (move): Failed to move problematic file {file_path.name} for {reason_tag}: {e_move}")
          except Exception as e_generic:

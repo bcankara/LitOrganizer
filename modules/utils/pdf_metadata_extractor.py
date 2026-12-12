@@ -10,6 +10,7 @@ import re
 import json
 import logging
 import os
+import threading
 from pathlib import Path
 from typing import Dict, List, Optional, Union, Any
 
@@ -27,15 +28,76 @@ except ImportError:
 
 
 # Load API configuration
-def load_api_config() -> Dict[str, Any]:
+_PLACEHOLDER_VALUES = {'your@email.com', 'user@example.com', 'info@example.com'}
+
+
+def _is_placeholder(value: Any) -> bool:
+    """Return True for template placeholder keys/emails (e.g. YOUR_API_KEY)."""
+    if not isinstance(value, str):
+        return False
+    v = value.strip().lower()
+    return v.startswith('your_') or v in _PLACEHOLDER_VALUES
+
+
+def deep_merge(base: Dict[str, Any], override: Dict[str, Any]) -> Dict[str, Any]:
+    """Recursively merge override into a copy of base."""
+    result = dict(base)
+    for key, value in override.items():
+        if isinstance(value, dict) and isinstance(result.get(key), dict):
+            result[key] = deep_merge(result[key], value)
+        else:
+            result[key] = value
+    return result
+
+
+class MetadataNetworkError(requests.exceptions.ConnectionError):
+    """Raised when every metadata source was unreachable (transient failures only)."""
+
+
+_net = threading.local()
+
+
+def _reset_net() -> None:
+    _net.transient = 0
+    _net.definitive = 0
+
+
+def _note_response(resp: Any) -> None:
+    """Classify an HTTP response: 429/5xx is transient, anything else definitive."""
+    if not hasattr(_net, 'transient'):
+        _reset_net()
+    status = getattr(resp, 'status_code', None)
+    if isinstance(status, int) and (status == 429 or status >= 500):
+        _net.transient += 1
+    else:
+        _net.definitive += 1
+
+
+def _note_exception(e: BaseException) -> None:
+    if not hasattr(_net, 'transient'):
+        _reset_net()
+    if isinstance(e, (requests.exceptions.ConnectionError, requests.exceptions.Timeout)):
+        _net.transient += 1
+
+
+def load_api_config(config_dir: Optional[Union[str, Path]] = None) -> Dict[str, Any]:
     """
-    Load API configuration from config/api_keys.json file.
-    
+    Load API configuration.
+
+    Reads config/settings.local.json if present, else the legacy
+    config/api_keys.json, else defaults. The result is always deep-merged over
+    the defaults and placeholder keys/emails are blanked. No file is written.
+
+    Args:
+        config_dir: Optional config directory (defaults to <repo>/config)
+
     Returns:
         Dict[str, Any]: Dictionary containing API configuration
     """
     logger = logging.getLogger('litorganizer.parsers')
-    config_path = Path(__file__).parent.parent.parent / 'config' / 'api_keys.json'
+    if config_dir is None:
+        config_dir = Path(__file__).parent.parent.parent / 'config'
+    config_dir = Path(config_dir)
     
     # Default configuration with all free APIs enabled
     default_config = {
@@ -46,38 +108,35 @@ def load_api_config() -> Dict[str, Any]:
         "scopus": {"api_key": "", "enabled": False},
         "semantic_scholar": {"api_key": "", "enabled": True},
         "unpaywall": {"email": "", "enabled": False},
-        "gemini": {"api_key": "", "enabled": False}
+        "gemini": {"api_key": "", "model": "", "enabled": False}
     }
     
-    if config_path.exists():
+    config = default_config
+    for name in ('settings.local.json', 'api_keys.json'):
+        config_path = config_dir / name
+        if not config_path.exists():
+            continue
         try:
-            with open(config_path, 'r') as f:
-                config = json.load(f)
-                logger.debug("Loaded API configuration from file")
-                
-                # Merge with default config to ensure all keys exist
-                for key, value in default_config.items():
-                    if key not in config:
-                        config[key] = value
-                return config
+            with open(config_path, 'r', encoding='utf-8') as f:
+                loaded = json.load(f)
+            if not isinstance(loaded, dict):
+                raise ValueError("configuration root must be an object")
+            logger.debug(f"Loaded API configuration from {name}")
+            config = deep_merge(default_config, loaded)
         except Exception as e:
-            logger.error(f"Error loading API configuration: {e}")
-            return default_config
+            logger.error(f"Error loading API configuration from {config_path}: {e}. Trying next configuration source.")
+            continue
+        break
     else:
-        logger.warning(f"API configuration file not found at {config_path}, using defaults")
-        
-        # Create directory if it doesn't exist
-        os.makedirs(config_path.parent, exist_ok=True)
-        
-        # Write default config
-        try:
-            with open(config_path, 'w') as f:
-                json.dump(default_config, f, indent=4)
-            logger.debug("Created default API configuration file")
-        except Exception as e:
-            logger.error(f"Error creating default API configuration file: {e}")
-        
-        return default_config
+        logger.warning(f"No API configuration file found in {config_dir}, using defaults")
+    
+    # Blank out template placeholders so they are never sent as real credentials
+    for service in config.values():
+        if isinstance(service, dict):
+            for field in ('api_key', 'email'):
+                if _is_placeholder(service.get(field)):
+                    service[field] = ""
+    return config
 
 
 def extract_doi(pdf_path: Union[str, Path], use_ocr: bool = False) -> Optional[str]:
@@ -451,6 +510,7 @@ def get_metadata_from_crossref(doi: str) -> Optional[Dict[str, Any]]:
         }
         
         response = requests.get(url, headers=headers, timeout=10)
+        _note_response(response)
         if response.status_code == 200:
             data = response.json()
             message = data.get("message", {})
@@ -502,6 +562,7 @@ def get_metadata_from_crossref(doi: str) -> Optional[Dict[str, Any]]:
             return None
     
     except Exception as e:
+        _note_exception(e)
         logger.error(f"Error querying Crossref API: {e}")
         return None
 
@@ -524,18 +585,20 @@ def get_metadata_from_openalex(doi: str) -> Optional[Dict[str, Any]]:
     
     # Get email information
     email = config.get("openalex", {}).get("email", "user@example.com")
+    ua = f"LitOrganizer/1.0 (mailto:{email})" if email else "LitOrganizer/1.0"
     
     try:
         # OpenAlex API URL
         url = f"https://api.openalex.org/works/https://doi.org/{doi}"
         headers = {
-            "User-Agent": f"LitOrganizer/1.0 (mailto:{email})",
+            "User-Agent": ua,
             "Accept": "application/json"
         }
         
-        logger.debug(f"OpenAlex request with email: {email}")
+        logger.debug(f"OpenAlex request with email: {email or '(none)'}")
         
         response = requests.get(url, headers=headers, timeout=10)
+        _note_response(response)
         if response.status_code == 200:
             data = response.json()
             
@@ -654,6 +717,7 @@ def get_metadata_from_openalex(doi: str) -> Optional[Dict[str, Any]]:
              return None
     
     except Exception as e:
+        _note_exception(e)
         logger.error(f"Error querying OpenAlex API: {e}")
         return None
 
@@ -680,6 +744,7 @@ def get_metadata_from_datacite(doi: str) -> Optional[Dict[str, Any]]:
         }
         
         response = requests.get(url, headers=headers, timeout=10)
+        _note_response(response)
         if response.status_code == 200:
             data = response.json()
             
@@ -745,6 +810,7 @@ def get_metadata_from_datacite(doi: str) -> Optional[Dict[str, Any]]:
             return None
     
     except Exception as e:
+        _note_exception(e)
         logger.error(f"Error querying DataCite API: {e}")
         return None
 
@@ -767,6 +833,7 @@ def get_metadata_from_europepmc(doi: str) -> Optional[Dict[str, Any]]:
         url = f"https://www.ebi.ac.uk/europepmc/webservices/rest/search?query=DOI:{doi}&format=json"
         
         response = requests.get(url, timeout=10)
+        _note_response(response)
         if response.status_code == 200:
             data = response.json()
             
@@ -829,6 +896,7 @@ def get_metadata_from_europepmc(doi: str) -> Optional[Dict[str, Any]]:
             return None
     
     except Exception as e:
+        _note_exception(e)
         logger.error(f"Error querying Europe PMC API: {e}")
         return None
 
@@ -867,6 +935,7 @@ def get_metadata_from_scopus(doi: str) -> Optional[Dict[str, Any]]:
         }
         
         response = requests.get(url, headers=headers, timeout=10)
+        _note_response(response)
         if response.status_code == 200:
             data = response.json()
             
@@ -937,6 +1006,7 @@ def get_metadata_from_scopus(doi: str) -> Optional[Dict[str, Any]]:
             return None
     
     except Exception as e:
+        _note_exception(e)
         logger.error(f"Error querying Scopus API: {e}")
         return None
 
@@ -978,6 +1048,7 @@ def get_metadata_from_semantic_scholar(doi: str) -> Optional[Dict[str, Any]]:
             headers["x-api-key"] = api_key
             
         response = requests.get(url, headers=headers, timeout=10)
+        _note_response(response)
         if response.status_code == 200:
             data = response.json()
             
@@ -1036,6 +1107,7 @@ def get_metadata_from_semantic_scholar(doi: str) -> Optional[Dict[str, Any]]:
             return None
     
     except Exception as e:
+        _note_exception(e)
         logger.error(f"Error querying Semantic Scholar API: {e}")
         return None
 
@@ -1070,6 +1142,7 @@ def get_metadata_from_unpaywall(doi: str) -> Optional[Dict[str, Any]]:
         url = f"https://api.unpaywall.org/v2/{doi}?email={email}"
         
         response = requests.get(url, timeout=10)
+        _note_response(response)
         if response.status_code == 200:
             data = response.json()
             
@@ -1115,6 +1188,7 @@ def get_metadata_from_unpaywall(doi: str) -> Optional[Dict[str, Any]]:
             return None
     
     except Exception as e:
+        _note_exception(e)
         logger.error(f"Error querying Unpaywall API: {e}")
         return None
 
@@ -1131,6 +1205,7 @@ def get_metadata_from_multiple_sources(doi: str) -> Optional[Dict[str, Any]]:
     """
     logger = logging.getLogger('litorganizer.parsers')
     logger.info(f"Attempting to retrieve metadata for DOI: {doi} from multiple sources")
+    _reset_net()
     
     # Try each API in sequence based on configuration
     config = load_api_config()
@@ -1220,6 +1295,9 @@ def get_metadata_from_multiple_sources(doi: str) -> Optional[Dict[str, Any]]:
             
             return metadata
     
+    if _net.transient > 0 and _net.definitive == 0:
+        logger.error(f"All metadata sources unreachable for DOI: {doi}")
+        raise MetadataNetworkError("all metadata sources unreachable")
     logger.warning(f"Failed to retrieve metadata from any source for DOI: {doi}")
     return None
 
