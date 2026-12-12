@@ -206,6 +206,10 @@
                     <span class="text-sm text-gray-500">Unnamed:</span>
                     <span id="stat-problematic" class="text-lg font-bold text-danger">0</span>
                 </div>
+                <div class="flex items-center gap-2">
+                    <span class="text-sm text-gray-500">Skipped:</span>
+                    <span id="stat-skipped" class="text-lg font-bold text-warn">0</span>
+                </div>
             </div>
             <!-- Quick Actions (visible after processing) -->
             <div id="quick-actions" class="flex items-center gap-2 hidden">
@@ -341,6 +345,8 @@
                 <div class="text-xs text-red-500 font-medium mt-0.5">Unnamed</div>
             </div>
         </div>
+
+        <p id="cm-skipped" class="hidden text-xs text-amber-600 text-center mb-4"></p>
 
         <!-- Success Rate -->
         <div class="mb-5">

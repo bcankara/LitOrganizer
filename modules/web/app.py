@@ -27,6 +27,188 @@ from modules.utils.file_utils import ensure_dir, get_version
 from modules.utils.pdf_metadata_extractor import load_api_config, extract_doi, deep_merge
 from modules.web.security import HostGuardMiddleware
 
+try:  # The Gemini client is a separate module (contract C2)
+    from modules.utils import gemini_client
+    from modules.utils.gemini_client import (
+        list_gemini_models, choose_default_model,
+        GeminiError, GeminiAuthError, GeminiQuotaError,
+        GeminiModelNotFound, GeminiNetworkError,
+    )
+except ImportError:  # pragma: no cover - only while the module is unavailable
+    gemini_client = None
+
+    class GeminiError(Exception):
+        """Fallback base class when gemini_client is unavailable."""
+
+    class GeminiAuthError(GeminiError):
+        pass
+
+    class GeminiQuotaError(GeminiError):
+        pass
+
+    class GeminiModelNotFound(GeminiError):
+        pass
+
+    class GeminiNetworkError(GeminiError):
+        pass
+
+    def list_gemini_models(api_key, include_all=False, timeout=10):
+        raise GeminiError('Gemini client module is not available.')
+
+    def choose_default_model(models):
+        return None
+
+# ---------------------------------------------------------------------------
+# Pure helpers (module level so they can be unit-tested)
+# ---------------------------------------------------------------------------
+
+# Sub-folders skipped by the keyword search (backups and category copies),
+# unless the user selected one of them as the search root.
+SEARCH_SKIP_DIRS = ('backups', 'categorized article')
+
+# Cells starting with these characters are interpreted as formulas by Excel
+_FORMULA_PREFIXES = ('=', '+', '-', '@', '\t', '\r')
+
+# Outcome keys (contract C3) -> labels for the statistics error breakdown
+OUTCOME_ERROR_LABELS = {
+    'unnamed_missing_doi': 'Missing DOI',
+    'unnamed_insufficient': 'Insufficient Metadata',
+    'error_pdf_read': 'PDF Read Error',
+    'error_encrypted': 'PDF Encrypted',
+    'error_other': 'Other Error',
+    'skipped_network': 'Skipped (Network Error)',
+    'skipped_backup_failure': 'Skipped (Backup Failed)',
+    'skipped_move_failure': 'Skipped (Move Failed)',
+    'skipped_stopped': 'Skipped (Stopped)',
+}
+
+
+def excel_safe(value: Any) -> Any:
+    """Prefix text that Excel would treat as a formula with an apostrophe."""
+    if isinstance(value, str) and value.startswith(_FORMULA_PREFIXES):
+        return "'" + value
+    return value
+
+
+def is_pdf_name(name: str) -> bool:
+    """Case-insensitive .pdf check (.PDF, .Pdf, ...)."""
+    return name.lower().endswith('.pdf')
+
+
+def find_pdfs_toplevel(directory: Path) -> list:
+    """PDF files directly inside a directory (case-insensitive extension)."""
+    try:
+        return sorted(
+            f for f in Path(directory).iterdir()
+            if f.is_file() and is_pdf_name(f.name)
+        )
+    except OSError:
+        return []
+
+
+def find_pdfs_recursive(directory: Path) -> list:
+    """
+    All PDFs below a directory (case-insensitive extension) for the keyword search.
+
+    Skips only 'backups' and 'Categorized Article' sub-folders (copies of the
+    same files), unless the selected root is itself inside one of them.
+    """
+    root = Path(directory)
+    root_selected_skip = any(part.lower() in SEARCH_SKIP_DIRS for part in root.parts)
+    found = []
+    for dirpath, dirnames, filenames in os.walk(str(root)):
+        if not root_selected_skip:
+            dirnames[:] = [d for d in dirnames if d.lower() not in SEARCH_SKIP_DIRS]
+        for name in filenames:
+            if is_pdf_name(name):
+                found.append(Path(dirpath) / name)
+    return sorted(found)
+
+
+def clean_search_text(text: str) -> str:
+    """Replace control characters / line breaks with spaces and collapse whitespace."""
+    text = re.sub(r'[\x00-\x1f\x7f-\x9f]+', ' ', text)
+    return re.sub(r'\s+', ' ', text).strip()
+
+
+def split_sentences(text: str) -> list:
+    """Split text into sentences (keeps abbreviations like 'e.g.' and 'Dr.' together)."""
+    sentences = re.split(r'(?<!\w\.\w.)(?<![A-Z][a-z]\.)(?<=\.|\?|!)\s', text)
+    return [s.strip() for s in sentences if s.strip()]
+
+
+def interpret_dialog_result(system: str, returncode: int, stdout: str, stderr: str) -> Dict[str, Any]:
+    """
+    Interpret the exit status of an external folder dialog (osascript, zenity, kdialog).
+
+    Returns a dict with keys path, cancelled, needs_fallback, error.
+    Only an explicit cancel is reported as cancelled; every other failure
+    asks the UI to fall back to the built-in folder browser.
+    """
+    out = {'path': '', 'cancelled': False, 'needs_fallback': False, 'error': ''}
+    stderr = (stderr or '').strip()
+    if returncode == 0:
+        path = (stdout or '').strip()
+        if path:
+            out['path'] = path
+        else:
+            out['cancelled'] = True
+        return out
+    if system == 'Darwin':
+        if '(-128)' in stderr:
+            out['cancelled'] = True
+        else:
+            out['needs_fallback'] = True
+            out['error'] = stderr or f'osascript exited with code {returncode}'
+    else:  # zenity / kdialog: exit 1 with empty stderr means cancel
+        if returncode == 1 and not stderr:
+            out['cancelled'] = True
+        else:
+            out['needs_fallback'] = True
+            out['error'] = stderr or f'Dialog tool exited with code {returncode}'
+    return out
+
+
+def is_placeholder_key(value: Any) -> bool:
+    """True for empty keys and template placeholders such as YOUR_GEMINI_API_KEY."""
+    if not isinstance(value, str):
+        return True
+    v = value.strip()
+    return (not v) or v.upper().startswith('YOUR_')
+
+
+def build_processing_error_payload(exc: BaseException) -> Dict[str, str]:
+    """Payload for the processing_error socket event (contract C4)."""
+    text = str(exc).strip()
+    name = type(exc).__name__
+    return {'message': f'{name}: {text}' if text else name}
+
+
+def build_error_breakdown(outcomes: Dict[str, int]) -> Dict[str, int]:
+    """Error breakdown for the statistics page from processor outcome counters."""
+    errors = {}
+    for key, label in OUTCOME_ERROR_LABELS.items():
+        count = int((outcomes or {}).get(key, 0) or 0)
+        if count > 0:
+            errors[label] = count
+    return errors
+
+
+def gemini_run_summary(client_module) -> Optional[str]:
+    """Message to log after a run when Gemini was disabled or a fallback model was used."""
+    if client_module is None or not hasattr(client_module, 'get_status'):
+        return None
+    try:
+        status = client_module.get_status() or {}
+    except Exception:
+        return None
+    reason = status.get('disabled_reason')
+    if reason:
+        return f'Gemini AI was disabled during this run: {reason}'
+    if status.get('fallback_used'):
+        return f"Gemini fallback model was used during this run (active model: {status.get('active_model') or 'unknown'})."
+    return None
+
 # ---------------------------------------------------------------------------
 # Application factory
 # ---------------------------------------------------------------------------
@@ -83,6 +265,8 @@ def create_app() -> tuple:
         'process_directory': '',
         'process_total_files': 0,
     }
+    # Guards check-and-set of the processing/searching flags and shared lists
+    state_lock = threading.Lock()
     
     # -----------------------------------------------------------------------
     # Custom SocketIO log handler
@@ -91,7 +275,8 @@ def create_app() -> tuple:
         """Forwards log records to connected WebSocket clients."""
         def emit(self, record):
             msg = self.format(record)
-            state['log_messages'].append(msg)
+            with state_lock:
+                state['log_messages'].append(msg)
             try:
                 socketio.emit('log_message', {'message': msg})
             except Exception:
@@ -158,10 +343,11 @@ def create_app() -> tuple:
     @app.route('/api/open_folder', methods=['POST'])
     def open_folder():
         """Open a folder in the system file explorer."""
-        data = request.get_json() or {}
+        data = request.get_json(silent=True)
+        data = data if isinstance(data, dict) else {}
         folder_path = data.get('path', '')
         
-        if not folder_path:
+        if not folder_path or not isinstance(folder_path, str):
             return jsonify({'success': False, 'message': 'No path provided.'}), 400
         
         p = Path(folder_path)
@@ -195,38 +381,35 @@ def create_app() -> tuple:
         result = {'path': '', 'error': '', 'cancelled': False, 'needs_fallback': False}
         system = _platform.system()
         
+        def run_dialog(cmd):
+            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=120)
+            res = interpret_dialog_result(system, proc.returncode, proc.stdout, proc.stderr)
+            if res['needs_fallback']:
+                logging.warning(f"Folder dialog failed (exit {proc.returncode}): {(proc.stderr or '').strip()}")
+            result.update(res)
+        
         try:
             if system == 'Darwin':  # macOS
-                # AppleScript with native Finder dialog
-                proc = subprocess.run([
-                    'osascript', '-e',
-                    'POSIX path of (choose folder with prompt "Select PDF Directory")'
-                ], capture_output=True, text=True, timeout=120)
-                if proc.returncode == 0:
-                    result['path'] = proc.stdout.strip()
-                else:
-                    result['cancelled'] = True  # User cancelled
+                # Run inside System Events so the dialog is brought to the front
+                run_dialog([
+                    'osascript',
+                    '-e', 'tell application "System Events"',
+                    '-e', 'activate',
+                    '-e', 'set chosenFolder to choose folder with prompt "Select PDF Directory"',
+                    '-e', 'POSIX path of chosenFolder',
+                    '-e', 'end tell',
+                ])
                     
             elif system == 'Linux':
-                # zenity (GNOME) or kdialog (KDE)
-                if shutil.which('zenity'):
-                    proc = subprocess.run([
-                        'zenity', '--file-selection', '--directory',
-                        '--title=Select PDF Directory'
-                    ], capture_output=True, text=True, timeout=120)
-                    if proc.returncode == 0:
-                        result['path'] = proc.stdout.strip()
-                    else:
-                        result['cancelled'] = True
+                if not (os.environ.get('DISPLAY') or os.environ.get('WAYLAND_DISPLAY')):
+                    result['error'] = 'No graphical display available'
+                    result['needs_fallback'] = True
+                elif shutil.which('zenity'):
+                    run_dialog(['zenity', '--file-selection', '--directory',
+                                '--title=Select PDF Directory'])
                 elif shutil.which('kdialog'):
-                    proc = subprocess.run([
-                        'kdialog', '--getexistingdirectory', '.',
-                        '--title', 'Select PDF Directory'
-                    ], capture_output=True, text=True, timeout=120)
-                    if proc.returncode == 0:
-                        result['path'] = proc.stdout.strip()
-                    else:
-                        result['cancelled'] = True
+                    run_dialog(['kdialog', '--getexistingdirectory', '.',
+                                '--title', 'Select PDF Directory'])
                 else:
                     result['error'] = 'No dialog tool found (install zenity or kdialog)'
                     result['needs_fallback'] = True  # Real error - offer fallback
@@ -249,9 +432,12 @@ def create_app() -> tuple:
                         result['error'] = str(e)
                         result['needs_fallback'] = True
                 
-                t = threading.Thread(target=pick_folder)
+                t = threading.Thread(target=pick_folder, daemon=True)
                 t.start()
                 t.join(timeout=120)
+                if t.is_alive():
+                    result['error'] = 'Dialog timed out'
+                    result['needs_fallback'] = True
                 
         except subprocess.TimeoutExpired:
             result['error'] = 'Dialog timed out'
@@ -315,17 +501,22 @@ def create_app() -> tuple:
             if not isinstance(data, dict):
                 return jsonify({'success': False, 'message': 'Invalid settings payload.'}), 400
             config_dir = Path(app.config['APP_ROOT']) / 'config'
-            merged = deep_merge(load_api_config(config_dir), data)
+            current = load_api_config(config_dir)
+            # A section that is an object today must stay an object
+            bad = sorted(k for k, v in data.items()
+                         if isinstance(current.get(k), dict) and not isinstance(v, dict))
+            if bad:
+                return jsonify({'success': False,
+                                'message': f"Section(s) must be objects: {', '.join(bad)}."}), 400
+            merged = deep_merge(current, data)
             config_dir.mkdir(parents=True, exist_ok=True)
             target = config_dir / 'settings.local.json'
             fd, tmp_name = tempfile.mkstemp(dir=str(config_dir), prefix='.settings-', suffix='.tmp')
             try:
                 with os.fdopen(fd, 'w', encoding='utf-8') as f:
                     json.dump(merged, f, indent=4, ensure_ascii=False)
-                try:
-                    os.chmod(tmp_name, 0o644)
-                except OSError:
-                    pass
+                # mkstemp creates the file as 0600; keep it that way because the
+                # file can hold an API key.
                 for attempt in range(5):
                     try:
                         os.replace(tmp_name, target)
@@ -369,27 +560,95 @@ def create_app() -> tuple:
     
     @app.route('/api/validate_dir', methods=['POST'])
     def validate_directory():
-        """Check if a directory exists and contains PDF files."""
-        data = request.get_json() or {}
+        """Check if a directory exists and contains PDF files.
+
+        mode='search' counts PDFs recursively (as the keyword search does);
+        any other mode counts only top-level PDFs (as processing does).
+        """
+        data = request.get_json(silent=True) or {}
         path_str = data.get('path', '')
+        mode = data.get('mode', 'process')
+        if not isinstance(path_str, str) or not path_str.strip():
+            return jsonify({'valid': False, 'message': 'Directory does not exist.'})
         p = Path(path_str)
         
         if not p.exists() or not p.is_dir():
             return jsonify({'valid': False, 'message': 'Directory does not exist.'})
         
-        pdf_count = len(list(p.glob('*.pdf')))
+        if mode == 'search':
+            pdf_count = len(find_pdfs_recursive(p))
+        else:
+            pdf_count = len(find_pdfs_toplevel(p))
         return jsonify({
             'valid': True,
             'pdf_count': pdf_count,
             'message': f'{pdf_count} PDF files found.' if pdf_count else 'No PDF files found in this directory.'
         })
     
+    @app.route('/api/clear_search_results', methods=['POST'])
+    def clear_search_results():
+        """Clear the server-side search results (so they do not return on reload)."""
+        if not request.is_json:
+            return jsonify({'success': False, 'message': 'JSON request required'}), 415
+        with state_lock:
+            if state['searching']:
+                return jsonify({'success': False, 'message': 'A search is running.'}), 409
+            state['search_results'] = []
+            state['search_progress'] = 0
+        return jsonify({'success': True})
+    
+    @app.route('/api/gemini/models', methods=['POST'])
+    def gemini_models():
+        """List Gemini models usable with generateContent (contract C4)."""
+        if not request.is_json:
+            return jsonify({'success': False, 'models': [], 'default': None, 'saved': '',
+                            'error': 'JSON request required', 'error_type': 'other'}), 415
+        data = request.get_json(silent=True)
+        if not isinstance(data, dict):
+            data = {}
+        gem_cfg = (load_api_config().get('gemini') or {})
+        saved = gem_cfg.get('model') if isinstance(gem_cfg.get('model'), str) else ''
+        api_key = data.get('api_key')
+        if not isinstance(api_key, str) or not api_key.strip():
+            api_key = gem_cfg.get('api_key') or ''
+        api_key = api_key.strip() if isinstance(api_key, str) else ''
+        include_all = data.get('include_all') is True
+        
+        def fail(msg, error_type):
+            return jsonify({'success': False, 'models': [], 'default': None,
+                            'saved': saved, 'error': msg, 'error_type': error_type})
+        
+        if is_placeholder_key(api_key):
+            return fail('Please enter a valid Gemini API key.', 'auth')
+        try:
+            models = list_gemini_models(api_key, include_all=include_all, timeout=10)
+        except GeminiAuthError as e:
+            return fail(str(e) or 'The Gemini API key was rejected.', 'auth')
+        except GeminiQuotaError as e:
+            return fail(str(e) or 'Gemini quota exceeded or service busy.', 'quota')
+        except GeminiNetworkError as e:
+            return fail(str(e) or 'Could not reach the Gemini API.', 'network')
+        except GeminiError as e:
+            return fail(str(e) or 'Could not list Gemini models.', 'other')
+        except Exception as e:  # never leak a traceback to the UI
+            logging.error(f'Gemini model listing failed: {e}')
+            return fail('Could not list Gemini models.', 'other')
+        
+        try:
+            default = choose_default_model(models)
+        except Exception:
+            default = None
+        return jsonify({'success': True, 'models': models, 'default': default, 'saved': saved})
+    
     @app.route('/api/download_search_results', methods=['POST'])
     def download_search_results():
         """Export search results as Excel or Word file."""
-        data = request.get_json() or {}
+        data = request.get_json(silent=True)
+        data = data if isinstance(data, dict) else {}
         fmt = data.get('format', 'xlsx')
         filename = data.get('filename', 'search_results')
+        if not isinstance(filename, str) or not filename.strip():
+            filename = 'search_results'
         filename = re.sub(r'[<>:"/\\|?*]', '_', filename)
         results = state.get('search_results', [])
         
@@ -401,7 +660,8 @@ def create_app() -> tuple:
         
         if fmt == 'xlsx':
             import pandas as pd
-            df = pd.DataFrame(results, columns=[
+            safe_rows = [[excel_safe(c) for c in row] for row in results]
+            df = pd.DataFrame(safe_rows, columns=[
                 'DOI', 'PDF Name', 'Page', 'Keyword',
                 'Previous Sentence', 'Matched Sentence', 'Next Sentence'
             ])
@@ -476,39 +736,51 @@ def create_app() -> tuple:
     # WebSocket events – PDF Processing
     # -----------------------------------------------------------------------
     
+    def _start_error(message: str):
+        """Report a start failure in the log AND as a processing_error event."""
+        emit('log_message', {'message': message})
+        emit('processing_error', {'message': message})
+    
     @socketio.on('start_processing')
     def handle_start_processing(data):
         """Start PDF processing in a background thread."""
-        if state['processing']:
+        data = data if isinstance(data, dict) else {}
+        with state_lock:
+            already = state['processing']
+        if already:
             emit('log_message', {'message': 'Processing is already running.'})
             return
         
         directory = data.get('directory', '')
         if not directory:
-            emit('log_message', {'message': 'Please select a directory.'})
+            _start_error('Please select a directory.')
             return
         
         dir_path = Path(directory)
         if not dir_path.exists() or not dir_path.is_dir():
-            emit('log_message', {'message': f'Directory not found: {directory}'})
+            _start_error(f'Directory not found: {directory}')
             return
         
-        pdf_files = list(dir_path.glob('*.pdf'))
+        pdf_files = find_pdfs_toplevel(dir_path)
         if not pdf_files:
-            emit('log_message', {'message': f'No PDF files found in {directory}'})
+            _start_error(f'No PDF files found in {directory}')
             return
         
-        # Reset state
-        state['processing'] = True
-        state['stop_flag'] = False
-        state['log_messages'] = []
-        state['file_statuses'] = []
-        state['process_start_time'] = time.time()
-        state['process_end_time'] = None
-        state['last_completed_stats'] = None
-        state['process_directory'] = str(dir_path)
-        state['process_total_files'] = len(pdf_files)
-        state['process_progress'] = 0
+        # Atomic check-and-set of the processing flag, then reset state
+        with state_lock:
+            if state['processing']:
+                emit('log_message', {'message': 'Processing is already running.'})
+                return
+            state['processing'] = True
+            state['stop_flag'] = False
+            state['log_messages'] = []
+            state['file_statuses'] = []
+            state['process_start_time'] = time.time()
+            state['process_end_time'] = None
+            state['last_completed_stats'] = None
+            state['process_directory'] = str(dir_path)
+            state['process_total_files'] = len(pdf_files)
+            state['process_progress'] = 0
         
         # Parse options
         options = {
@@ -535,8 +807,12 @@ def create_app() -> tuple:
             
             try:
                 unnamed_dir = options['unnamed_dir'] or None
-                # Load API config for Gemini and other AI features
+                # Load API config once; it is passed to the processor
                 api_config = load_api_config()
+                
+                # Fresh Gemini session state (disabled flag, fallback model) per run
+                if gemini_client is not None and hasattr(gemini_client, 'reset_session'):
+                    gemini_client.reset_session()
                 
                 processor = PDFProcessor(
                     directory=dir_path,
@@ -565,31 +841,49 @@ def create_app() -> tuple:
                 total_files = len(pdf_files)
                 current_file = [0]
                 
+                # Contract C3: the processor polls should_stop(). Only when the
+                # attribute does not exist do we fall back to a wrapper that
+                # skips files once stop was requested.
+                supports_stop = hasattr(processor, 'should_stop')
+                processor.should_stop = lambda: state['stop_flag']
+                
                 original_process_file = processor.process_file
                 
                 def custom_process_file(file_path):
-                    if state['stop_flag']:
+                    was_stopped = state['stop_flag']
+                    if was_stopped and not supports_stop:
                         return False
                     result = original_process_file(file_path)
+                    if was_stopped:
+                        # Skipped because of Stop: not a failure, no status row
+                        return result
                     
-                    current_file[0] += 1
-                    pct = int((current_file[0] / total_files) * 100)
-                    
-                    status = {
-                        'filename': file_path.name,
-                        'success': result,
-                    }
-                    state['file_statuses'].append(status)
-                    state['process_progress'] = pct
+                    with state_lock:
+                        current_file[0] += 1
+                        pct = int((current_file[0] / total_files) * 100)
+                        # A file that was not renamed but is still in the input
+                        # folder was skipped (stop, backup/move failure, network).
+                        status = {
+                            'filename': file_path.name,
+                            'success': bool(result),
+                            'skipped': (not result) and file_path.exists(),
+                        }
+                        state['file_statuses'].append(status)
+                        state['process_progress'] = pct
                     
                     socketio.emit('file_processed', status)
                     socketio.emit('progress_update', {'percentage': pct})
                     return result
                 
                 processor.process_file = custom_process_file
-                processor.process_files()
+                ran = processor.process_files()
+                if ran is False and not getattr(processor, 'processed_count', 0):
+                    # Nothing to process: do not overwrite earlier stats with zeros
+                    raise RuntimeError('No PDF files were found to process in the selected folder.')
                 
                 state['process_end_time'] = time.time()
+                outcomes = dict(getattr(processor, 'outcome_counts', {}) or {})
+                skipped = int(getattr(processor, 'skipped_count', 0) or 0)
                 
                 # Build statistics
                 stats = _build_stats(
@@ -603,17 +897,25 @@ def create_app() -> tuple:
                     'processed': processor.processed_count,
                     'renamed': processor.renamed_count,
                     'problematic': processor.problematic_count,
+                    'skipped': skipped,
+                    'outcomes': outcomes,
                     'stats': stats,
                     'directory': state.get('process_directory', ''),
                 }
                 state['last_completed_stats'] = completed_data
                 
+                summary = gemini_run_summary(gemini_client)
+                if summary:
+                    socketio.emit('log_message', {'message': summary})
+                
                 socketio.emit('processing_complete', completed_data)
             except Exception as e:
-                socketio.emit('log_message', {'message': f'Error: {str(e)}'})
                 logger.error(traceback.format_exc())
+                socketio.emit('log_message', {'message': f'Error: {str(e)}'})
+                socketio.emit('processing_error', build_processing_error_payload(e))
             finally:
-                state['processing'] = False
+                with state_lock:
+                    state['processing'] = False
                 logger.removeHandler(handler)
         
         t = threading.Thread(target=run_processing, daemon=True)
@@ -621,7 +923,12 @@ def create_app() -> tuple:
         
         socketio.emit('log_message', {'message': f'Found {len(pdf_files)} PDF files. Starting processing...'})
         socketio.emit('processing_started', {'total': len(pdf_files)})
-        t.start()
+        try:
+            t.start()
+        except Exception as e:
+            with state_lock:
+                state['processing'] = False
+            socketio.emit('processing_error', build_processing_error_payload(e))
     
     @socketio.on('stop_processing')
     def handle_stop_processing():
@@ -633,26 +940,33 @@ def create_app() -> tuple:
     # WebSocket events – Keyword Search
     # -----------------------------------------------------------------------
     
+    def _search_start_error(message: str):
+        emit('log_message', {'message': message})
+        emit('search_error', {'message': message})
+    
     @socketio.on('start_search')
     def handle_start_search(data):
         """Start keyword search in a background thread."""
-        if state['searching']:
+        data = data if isinstance(data, dict) else {}
+        with state_lock:
+            already = state['searching']
+        if already:
             emit('log_message', {'message': 'Search is already running.'})
             return
         
         directory = data.get('directory', '')
-        keyword = data.get('keyword', '').strip()
+        keyword = (data.get('keyword', '') or '').strip()
         
         if not directory:
-            emit('log_message', {'message': 'Please select a directory.'})
+            _search_start_error('Please select a directory.')
             return
         if not keyword:
-            emit('log_message', {'message': 'Please enter a keyword.'})
+            _search_start_error('Please enter a keyword.')
             return
         
         dir_path = Path(directory)
-        if not dir_path.exists():
-            emit('log_message', {'message': f'Directory not found: {directory}'})
+        if not dir_path.exists() or not dir_path.is_dir():
+            _search_start_error(f'Directory not found: {directory}')
             return
         
         exact_match = data.get('exact_match', False)
@@ -663,27 +977,33 @@ def create_app() -> tuple:
             try:
                 re.compile(keyword)
             except re.error:
-                emit('log_message', {'message': 'Invalid regular expression.'})
+                _search_start_error('Invalid regular expression.')
                 return
         
-        state['searching'] = True
-        state['search_stop_flag'] = False
-        state['search_results'] = []
+        with state_lock:
+            if state['searching']:
+                emit('log_message', {'message': 'Search is already running.'})
+                return
+            state['searching'] = True
+            state['search_stop_flag'] = False
+            state['search_results'] = []
+            state['search_progress'] = 0
         
         def run_search():
-            import fitz  # PyMuPDF
-            
             logger = logging.getLogger(f'litorganizer.web_search_{id(threading.current_thread())}')
             logger.setLevel(logging.DEBUG)
             handler = SocketIOLogHandler()
             handler.setFormatter(logging.Formatter('%(message)s'))
             logger.addHandler(handler)
             
-            found_matches = 0
-            processed_files = 0
+            counters = {'found': 0, 'processed': 0}
+            results_lock = threading.Lock()
+            fitz_lock = threading.Lock()  # PyMuPDF is not thread-safe
             
             try:
-                pdf_files = list(dir_path.glob('**/*.pdf'))
+                import fitz  # PyMuPDF (inside try so a failed import resets the flag)
+                
+                pdf_files = find_pdfs_recursive(dir_path)
                 total = len(pdf_files)
                 
                 if total == 0:
@@ -701,15 +1021,7 @@ def create_app() -> tuple:
                     keyword_pattern = r'\b' + re.escape(keyword) + r'\b' if exact_match else re.escape(keyword)
                 flags = 0 if case_sensitive else re.IGNORECASE
                 
-                def clean_text(text):
-                    return re.sub(r'[\x00-\x1f\x7f-\x9f]', '', text)
-                
-                def split_sentences(text):
-                    sentences = re.split(r'(?<!\w\.\w.)(?<![A-Z][a-z]\.)(?<=\.|\?|!)\s', text)
-                    return [s.strip() for s in sentences if s.strip()]
-                
                 def process_pdf(file_path):
-                    nonlocal found_matches, processed_files
                     if state['search_stop_flag']:
                         return
                     
@@ -727,16 +1039,17 @@ def create_app() -> tuple:
                         except Exception:
                             pass
                         
-                        # Extract text
-                        with fitz.open(str(file_path)) as doc:
-                            text_list = [page.get_text('text') for page in doc]
+                        # Extract text (PyMuPDF access is serialized)
+                        with fitz_lock:
+                            with fitz.open(str(file_path)) as doc:
+                                text_list = [page.get_text('text') for page in doc]
                         
                         for page_num, text in enumerate(text_list, start=1):
                             if state['search_stop_flag']:
                                 return
                             if not text:
                                 continue
-                            text = clean_text(text)
+                            text = clean_search_text(text)
                             sentences = split_sentences(text)
                             
                             for i, sentence in enumerate(sentences):
@@ -748,8 +1061,9 @@ def create_app() -> tuple:
                                         next_s = ' '.join(sentences[i+1:min(i+2, len(sentences))]) if i+1 < len(sentences) else ''
                                         
                                         result_row = [doi or '', fname, page_num, keyword, prev_s, sentence, next_s]
-                                        state['search_results'].append(result_row)
-                                        found_matches += 1
+                                        with results_lock:
+                                            state['search_results'].append(result_row)
+                                            counters['found'] += 1
                                         
                                         socketio.emit('search_result', {
                                             'doi': doi or '',
@@ -768,14 +1082,15 @@ def create_app() -> tuple:
                         socketio.emit('search_file_processed', {'filename': fname, 'success': False})
                         logger.error(f'Error processing {fname}: {e}')
                     finally:
-                        processed_files += 1
-                        pct = int(100 * processed_files / total)
-                        state['search_progress'] = pct
+                        with results_lock:
+                            counters['processed'] += 1
+                            pct = int(100 * counters['processed'] / total)
+                            state['search_progress'] = pct
                         socketio.emit('search_progress', {'percentage': pct})
                 
                 max_workers = min(os.cpu_count() or 4, 4)
                 with ThreadPoolExecutor(max_workers=max_workers) as executor:
-                    futures = {executor.submit(process_pdf, f): f for f in pdf_files}
+                    futures = [executor.submit(process_pdf, f) for f in pdf_files]
                     for future in as_completed(futures):
                         if state['search_stop_flag']:
                             executor.shutdown(wait=False, cancel_futures=True)
@@ -783,6 +1098,8 @@ def create_app() -> tuple:
                 
                 gc.collect()
                 
+                found_matches = counters['found']
+                processed_files = counters['processed']
                 if found_matches > 0:
                     socketio.emit('log_message', {'message': f'Search completed. Found {found_matches} matches in {processed_files} files.'})
                 else:
@@ -791,16 +1108,22 @@ def create_app() -> tuple:
                 socketio.emit('search_complete', {'processed': processed_files, 'found': found_matches})
                 
             except Exception as e:
-                socketio.emit('log_message', {'message': f'Search error: {str(e)}'})
                 logger.error(traceback.format_exc())
-                socketio.emit('search_complete', {'processed': processed_files, 'found': 0})
+                socketio.emit('log_message', {'message': f'Search error: {str(e)}'})
+                socketio.emit('search_error', {'message': f'Search failed: {str(e)}'})
             finally:
-                state['searching'] = False
+                with state_lock:
+                    state['searching'] = False
                 logger.removeHandler(handler)
         
         t = threading.Thread(target=run_search, daemon=True)
         state['search_thread'] = t
-        t.start()
+        try:
+            t.start()
+        except Exception as e:
+            with state_lock:
+                state['searching'] = False
+            socketio.emit('search_error', {'message': f'Search failed: {str(e)}'})
     
     @socketio.on('stop_search')
     def handle_stop_search():
@@ -817,7 +1140,9 @@ def create_app() -> tuple:
         processed = processor.processed_count
         renamed = processor.renamed_count
         problematic = processor.problematic_count
-        success_rate = round((renamed / processed) * 100, 1) if processed > 0 else 0
+        skipped_files = int(getattr(processor, 'skipped_count', 0) or 0)
+        attempted_files = processed - skipped_files
+        success_rate = round((renamed / attempted_files) * 100, 1) if attempted_files > 0 else 0
         
         total_time = round(end_time - start_time, 2) if start_time and end_time else 0
         time_per_file = round(total_time / processed, 2) if processed > 0 else 0
@@ -826,8 +1151,17 @@ def create_app() -> tuple:
         manual_time = processed * 30
         time_saved = round((manual_time - total_time) / 60, 1) if total_time > 0 else 0
         
-        doi_detection = success_rate
-        metadata_quality = round(success_rate * 0.9, 1)
+        # Real counters from the processor outcomes (contract C3); no derived guesses
+        outcomes = dict(getattr(processor, 'outcome_counts', {}) or {})
+        skipped = int(getattr(processor, 'skipped_count', 0) or 0)
+        attempted = processed - skipped
+        doi_rename_rate = None
+        fallback_rename_rate = None
+        if outcomes and attempted > 0:
+            doi_rename_rate = round(outcomes.get('renamed_doi', 0) / attempted * 100, 1)
+            fallback_rename_rate = round(
+                (outcomes.get('renamed_fallback_api', 0) + outcomes.get('renamed_fallback_ai', 0))
+                / attempted * 100, 1)
         
         cat_enabled = sum([
             categorize_options.get('by_journal', False),
@@ -844,31 +1178,8 @@ def create_app() -> tuple:
         for api in api_matches:
             api_sources[api] = api_sources.get(api, 0) + 1
         
-        # Error breakdown
-        errors = {}
-        if problematic > 0:
-            error_patterns = {
-                'Missing DOI': r'No DOI found in',
-                'Insufficient Metadata': r'Insufficient or no metadata found for DOI',
-                'PDF Read Error': r'PDF Processing Error \(read\)',
-                'PDF Encrypted': r'PDF Processing Error \(encrypted\)',
-                'DOI Extraction Error': r'Error extracting DOI from',
-                'API Error': r'API Error \(network/http\)',
-                'Metadata Fetch Error': r'Error fetching metadata for DOI',
-                'File System Error': r'File System Error',
-                'Rename/Move Error': r'Error renaming/moving file',
-                'Categorization Error': r'Error during file categorization attempt|Error calling categorize_file',
-                'Unexpected Error': r'Unexpected Error processing file',
-            }
-            counted = 0
-            for label, pattern in error_patterns.items():
-                count = len(re.findall(pattern, log_text, re.IGNORECASE))
-                if count > 0:
-                    errors[label] = count
-                    counted += count
-            other = max(0, problematic - counted)
-            if other > 0:
-                errors['Other'] = other
+        # Error breakdown from real outcome counters (not from log text)
+        errors = build_error_breakdown(outcomes)
         
         # Category stats
         category_counts = processor.category_counts
@@ -884,8 +1195,10 @@ def create_app() -> tuple:
             'speed': speed,
             'estimated_memory': estimated_memory,
             'time_saved': time_saved,
-            'doi_detection': doi_detection,
-            'metadata_quality': metadata_quality,
+            'skipped': skipped,
+            'outcomes': outcomes,
+            'doi_rename_rate': doi_rename_rate,
+            'fallback_rename_rate': fallback_rename_rate,
             'categorization_quality': categorization_quality,
             'api_sources': api_sources,
             'errors': errors,

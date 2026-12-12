@@ -9,7 +9,7 @@
         <div class="flex items-start justify-between">
             <div>
                 <h1 class="font-display text-3xl font-bold text-navy tracking-tight">Documentation</h1>
-                <p class="text-gray-500 mt-1.5 text-sm">LitOrganizer v2.0.0 &mdash; Academic PDF Management Platform</p>
+                <p class="text-gray-500 mt-1.5 text-sm">LitOrganizer v{{ version }} &mdash; Academic PDF Management Platform</p>
             </div>
             <span
                 class="text-[11px] text-gray-400 bg-gray-50 border border-gray-200 px-2.5 py-1 rounded-full font-mono mt-1">Last
@@ -82,7 +82,7 @@
                 </div>
                 <div class="bg-gradient-to-br from-indigo-50 to-indigo-100/50 rounded-xl p-4 border border-indigo-100">
                     <div class="text-indigo-800 font-semibold text-sm mb-1.5">AI-Powered</div>
-                    <p class="text-xs text-gray-500 leading-relaxed">Google Gemini Flash integration for intelligent
+                    <p class="text-xs text-gray-500 leading-relaxed">Google Gemini integration (selectable model) for intelligent
                         metadata extraction from PDF content.</p>
                 </div>
                 <div
@@ -339,7 +339,7 @@
         </div>
 
         <div class="text-sm text-gray-600 leading-relaxed space-y-4">
-            <p>An advanced system that uses <strong>Google Gemini Flash 2.0</strong> AI to automatically extract title,
+            <p>An advanced system that uses a <strong>selectable Gemini model</strong> (Settings) to automatically extract title,
                 author, and year information from PDFs where DOI could not be found.</p>
 
             <!-- How it works -->
@@ -367,7 +367,7 @@
                                 class="w-5 h-5 rounded-full bg-blue-600 text-white text-[10px] font-bold flex items-center justify-center">2</span>
                             <span class="text-xs font-bold text-blue-900">AI Analysis</span>
                         </div>
-                        <p class="text-[11px] text-blue-800/70">Text is sent to Gemini Flash API. AI understands
+                        <p class="text-[11px] text-blue-800/70">Text is sent to the selected Gemini model. AI understands
                             academic structure and extracts metadata.</p>
                     </div>
                     <div class="bg-white/80 rounded-lg p-3 border border-blue-100">
@@ -386,7 +386,7 @@
             <h3 class="font-semibold text-navy text-base mt-1">AI Response Format</h3>
             <p class="text-xs text-gray-500">Gemini API returns JSON in the following format:</p>
             <div class="bg-gray-900 text-gray-100 rounded-xl p-4 font-mono text-xs leading-relaxed">
-                <span class="text-gray-500">// Gemini Flash 2.0 Response</span><br>
+                <span class="text-gray-500">// Gemini Response (selectable model)</span><br>
                 {<br>
                 <span class="ml-4 text-blue-400">"title"</span>: <span class="text-green-400">"The Role of Openness and
                     Cultural Intelligence..."</span>,<br>
@@ -439,12 +439,12 @@
                         </tr>
                         <tr>
                             <td class="px-4 py-3 font-medium text-navy bg-gray-50">Free Tier</td>
-                            <td class="px-4 py-3 text-gray-500">15 requests/minute, 1,500 requests/day</td>
+                            <td class="px-4 py-3 text-gray-500">Depends on the selected model and your Google AI plan</td>
                         </tr>
                         <tr>
                             <td class="px-4 py-3 font-medium text-navy bg-gray-50">Model</td>
                             <td class="px-4 py-3 text-gray-500"><code
-                                    class="bg-gray-100 px-1.5 rounded">gemini-2.0-flash</code></td>
+                                    class="bg-gray-100 px-1.5 rounded">selectable Gemini model (Settings)</code></td>
                         </tr>
                         <tr>
                             <td class="px-4 py-3 font-medium text-navy bg-gray-50">Activation</td>

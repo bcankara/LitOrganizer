@@ -7,7 +7,46 @@
 
 // ─── Socket.IO Connection ───────────────────────────────────────────────────
 
-const socket = io();
+// Page banner (used for offline / error conditions)
+function showPageBanner(id, message, kind) {
+    let el = document.getElementById(id);
+    if (!el) {
+        el = document.createElement('div');
+        el.id = id;
+        el.setAttribute('role', 'alert');
+        document.body.insertBefore(el, document.body.firstChild);
+    }
+    el.className = 'px-4 py-3 text-sm text-center border-b ' +
+        (kind === 'error'
+            ? 'bg-red-50 text-red-800 border-red-200'
+            : 'bg-amber-50 text-amber-900 border-amber-200');
+    el.textContent = message;
+    return el;
+}
+
+// The Socket.IO client is loaded from a CDN. When it cannot be loaded (offline,
+// blocked) show a clear message and use an inert stand-in so the rest of the
+// script keeps working.
+let socket;
+if (typeof io === 'undefined') {
+    socket = {
+        on: function () { return socket; },
+        emit: function () { showSocketUnavailable(); return socket; },
+    };
+    document.addEventListener('DOMContentLoaded', showSocketUnavailable);
+} else {
+    socket = io();
+}
+
+function showSocketUnavailable() {
+    showPageBanner(
+        'socketio-missing-banner',
+        'The browser could not load the Socket.IO client (cdn.socket.io is unreachable or blocked), ' +
+        'so live progress, processing and search are unavailable. Check your internet connection or ' +
+        'content blocker and reload the page.',
+        'error'
+    );
+}
 
 socket.on('connect', () => {
     console.log('Connected to LitOrganizer server');
@@ -33,16 +72,17 @@ function fetchGlobalStatus() {
 }
 
 // ─── Circular Ring Progress Helper ──────────────────────────────────────────
-// SVG circle with r=34 => circumference = 2 * PI * 34 ≈ 213.628
-const RING_CIRCUMFERENCE = 2 * Math.PI * 34; // ~213.628
+// The SVG ring paths use the pathLength-like arc of base.html (length ~100):
+// progress is drawn with stroke-dasharray "<pct>, 100".
 
 function setRingProgress(ringId, pctTextId, percentage) {
     const ring = document.getElementById(ringId);
     const pctEl = document.getElementById(pctTextId);
     if (ring) {
-        const offset = RING_CIRCUMFERENCE * (1 - percentage / 100);
-        ring.style.strokeDashoffset = offset;
-        ring.classList.toggle('active', percentage > 0 && percentage < 100);
+        // The ring path in base.html is normalised to a length of 100
+        const pct = Math.max(0, Math.min(100, Number(percentage) || 0));
+        ring.setAttribute('stroke-dasharray', `${pct}, 100`);
+        ring.classList.toggle('active', pct > 0 && pct < 100);
     }
     if (pctEl) pctEl.textContent = `${Math.round(percentage)}%`;
 }
@@ -287,7 +327,10 @@ function loadQuickAccessPaths() {
                     'download': '<svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>',
                     'drive': '<svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 12h14M5 12a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v4a2 2 0 01-2 2M5 12a2 2 0 00-2 2v4a2 2 0 002 2h14a2 2 0 002-2v-4a2 2 0 00-2-2m-2-4h.01M17 16h.01"/></svg>',
                 };
-                btn.innerHTML = `${iconMap[p.icon] || iconMap['folder']} <span>${p.name}</span>`;
+                btn.innerHTML = iconMap[p.icon] || iconMap['folder'];
+                const label = document.createElement('span');
+                label.textContent = ' ' + p.name;
+                btn.appendChild(label);
                 btn.addEventListener('click', () => loadDirectory(p.path));
                 bar.appendChild(btn);
             });
@@ -323,8 +366,11 @@ function loadDirectory(path) {
                     <svg class="w-4 h-4 text-accent flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z"/>
                     </svg>
-                    <span class="truncate">${dirName}</span>
                 `;
+                    const nameSpan = document.createElement('span');
+                    nameSpan.className = 'truncate';
+                    nameSpan.textContent = dirName;  // folder names are untrusted
+                    item.appendChild(nameSpan);
                     item.addEventListener('click', () => loadDirectory(dir));
                     listing.appendChild(item);
                 });
@@ -375,7 +421,7 @@ function validateDir(inputId) {
     fetch('/api/validate_dir', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ path: path })
+        body: JSON.stringify({ path: path, mode: inputId === 'search-dir-input' ? 'search' : 'process' })
     })
         .then(r => r.json())
         .then(data => {
@@ -395,6 +441,7 @@ function validateDir(inputId) {
 let processedCount = 0;
 let renamedCount = 0;
 let problematicCount = 0;
+let skippedCount = 0;
 
 let lastProcessDirectory = '';
 
@@ -420,22 +467,44 @@ function initProcessingPage() {
         processedCount = 0;
         renamedCount = 0;
         problematicCount = 0;
+        skippedCount = 0;
         fileStatusCount = 0;
         document.getElementById('stat-processed').textContent = '0';
         document.getElementById('stat-renamed').textContent = '0';
         document.getElementById('stat-problematic').textContent = '0';
+        const elSkippedReset = document.getElementById('stat-skipped');
+        if (elSkippedReset) elSkippedReset.textContent = '0';
+        hideProcessError();
+    });
+
+    socket.on('processing_error', (data) => {
+        // Re-enable controls and show an error state (no success modal)
+        const btnStart = document.getElementById('btn-start');
+        const btnStop = document.getElementById('btn-stop');
+        if (btnStart) {
+            btnStart.disabled = false;
+            btnStart.textContent = 'Start Processing';
+        }
+        if (btnStop) btnStop.disabled = true;
+        const message = (data && data.message) ? data.message : 'Processing failed.';
+        showPageBanner('process-error-banner', 'Processing failed: ' + message, 'error');
+        appendLog('Processing failed: ' + message);
     });
 
     socket.on('file_processed', (data) => {
-        addFileStatus(data.filename, data.success);
+        addFileStatus(data.filename, data.success, data.skipped);
 
         // Update stats in real-time
         processedCount++;
         if (data.success) {
             renamedCount++;
+        } else if (data.skipped) {
+            skippedCount++;
         } else {
             problematicCount++;
         }
+        const elSkippedLive = document.getElementById('stat-skipped');
+        if (elSkippedLive) elSkippedLive.textContent = skippedCount;
         document.getElementById('stat-processed').textContent = processedCount;
         document.getElementById('stat-renamed').textContent = renamedCount;
         document.getElementById('stat-problematic').textContent = problematicCount;
@@ -454,14 +523,21 @@ function initProcessingPage() {
         document.getElementById('stat-processed').textContent = data.processed;
         document.getElementById('stat-renamed').textContent = data.renamed;
         document.getElementById('stat-problematic').textContent = data.problematic;
+        const elSkipped = document.getElementById('stat-skipped');
+        if (elSkipped) elSkipped.textContent = data.skipped || 0;
 
         lastProcessDirectory = data.directory || '';
 
-        appendLog(`Processing completed! Processed: ${data.processed}, Renamed: ${data.renamed}, Unnamed: ${data.problematic}`);
+        appendLog(`Processing completed! Processed: ${data.processed}, Renamed: ${data.renamed}, Unnamed: ${data.problematic}, Skipped: ${data.skipped || 0}`);
 
         // Show completion modal
         showCompletionModal(data);
     });
+}
+
+function hideProcessError() {
+    const el = document.getElementById('process-error-banner');
+    if (el) el.remove();
 }
 
 function loadExistingProcessState() {
@@ -512,13 +588,17 @@ function loadExistingProcessState() {
                     processedCount = 0;
                     renamedCount = 0;
                     problematicCount = 0;
+                    skippedCount = 0;
 
                     data.file_statuses.forEach(status => {
-                        addFileStatus(status.filename, status.success);
+                        addFileStatus(status.filename, status.success, status.skipped);
                         processedCount++;
                         if (status.success) renamedCount++;
+                        else if (status.skipped) skippedCount++;
                         else problematicCount++;
                     });
+                    const elSkippedStatuses = document.getElementById('stat-skipped');
+                    if (elSkippedStatuses) elSkippedStatuses.textContent = skippedCount;
 
                     // Update stats UI
                     const elProcessed = document.getElementById('stat-processed');
@@ -555,6 +635,8 @@ function loadExistingProcessState() {
                 processedCount = stats.processed || 0;
                 renamedCount = stats.renamed || 0;
                 problematicCount = stats.problematic || 0;
+                const elSkippedRestore = document.getElementById('stat-skipped');
+                if (elSkippedRestore) elSkippedRestore.textContent = stats.skipped || 0;
 
                 const elProcessed = document.getElementById('stat-processed');
                 const elRenamed = document.getElementById('stat-renamed');
@@ -592,12 +674,22 @@ function showCompletionModal(data) {
     const modal = document.getElementById('completion-modal');
     if (!modal) return;
 
-    const successRate = data.processed > 0 ? Math.round((data.renamed / data.processed) * 100) : 0;
+    const attempted = (data.processed || 0) - (data.skipped || 0);
+    const successRate = attempted > 0 ? Math.round((data.renamed / attempted) * 100) : 0;
     const totalTime = data.stats ? data.stats.total_time : 0;
 
     document.getElementById('cm-processed').textContent = data.processed;
     document.getElementById('cm-renamed').textContent = data.renamed;
     document.getElementById('cm-unnamed').textContent = data.problematic;
+    const cmSkipped = document.getElementById('cm-skipped');
+    if (cmSkipped) {
+        if (data.skipped > 0) {
+            cmSkipped.textContent = `${data.skipped} file(s) were skipped and left in place (stopped, backup failed, move failed or network error).`;
+            cmSkipped.classList.remove('hidden');
+        } else {
+            cmSkipped.classList.add('hidden');
+        }
+    }
     document.getElementById('cm-success-rate').textContent = successRate + '%';
     document.getElementById('cm-time').textContent = totalTime > 60
         ? `${Math.floor(totalTime / 60)}m ${Math.round(totalTime % 60)}s`
@@ -676,6 +768,8 @@ function startProcessing() {
         return;
     }
 
+    hideProcessError();
+
     // Clear previous results
     const fileList = document.getElementById('file-list');
     fileList.innerHTML = '';
@@ -718,7 +812,7 @@ function updateProgress(pct) {
 }
 
 let fileStatusCount = 0;
-function addFileStatus(filename, success) {
+function addFileStatus(filename, success, skipped) {
     const fileList = document.getElementById('file-list');
     if (!fileList) return;
 
@@ -727,12 +821,17 @@ function addFileStatus(filename, success) {
     if (placeholder) placeholder.remove();
 
     const item = document.createElement('div');
-    item.className = `file-status-item ${success ? 'file-success' : 'file-error'}`;
-    item.innerHTML = `
-        <span class="status-icon">${success ? '&#10003;' : '&#10007;'}</span>
-        <span class="truncate">${filename}</span>
-        <span class="ml-auto text-xs">${success ? 'Renamed' : 'Not Renamed'}</span>
-    `;
+    item.className = `file-status-item ${success ? 'file-success' : (skipped ? 'file-skipped' : 'file-error')}`;
+    const icon = document.createElement('span');
+    icon.className = 'status-icon';
+    icon.textContent = success ? '\u2713' : (skipped ? '\u2192' : '\u2717');
+    const nameEl = document.createElement('span');
+    nameEl.className = 'truncate';
+    nameEl.textContent = filename;  // file names are untrusted
+    const labelEl = document.createElement('span');
+    labelEl.className = 'ml-auto text-xs';
+    labelEl.textContent = success ? 'Renamed' : (skipped ? 'Skipped (left in place)' : 'Not Renamed');
+    item.append(icon, nameEl, labelEl);
     fileList.appendChild(item);
     fileList.scrollTop = fileList.scrollHeight;
 
@@ -754,6 +853,8 @@ function initSearchPage() {
 
     // Socket events for search
     socket.on('search_started', (data) => {
+        const prevSearchErr = document.getElementById('search-error-banner');
+        if (prevSearchErr) prevSearchErr.remove();
         document.getElementById('btn-search-start').disabled = true;
         document.getElementById('btn-search-stop').disabled = false;
         document.getElementById('btn-search-start').textContent = 'Searching... 0%';
@@ -785,7 +886,25 @@ function initSearchPage() {
         appendLog(`Processed: ${data.filename}`);
     });
 
+    socket.on('search_error', (data) => {
+        const btnStart = document.getElementById('btn-search-start');
+        const btnStop = document.getElementById('btn-search-stop');
+        if (btnStart) {
+            btnStart.disabled = false;
+            btnStart.textContent = 'Start Search';
+        }
+        if (btnStop) btnStop.disabled = true;
+        const spinner = document.getElementById('search-spinner');
+        if (spinner) spinner.classList.add('hidden');
+        stopSearchTimer();
+        const message = (data && data.message) ? data.message : 'Search failed.';
+        showPageBanner('search-error-banner', message, 'error');
+        appendLog(message);
+    });
+
     socket.on('search_complete', (data) => {
+        const searchErr = document.getElementById('search-error-banner');
+        if (searchErr) searchErr.remove();
         document.getElementById('btn-search-start').disabled = false;
         document.getElementById('btn-search-stop').disabled = true;
         document.getElementById('btn-search-start').textContent = 'Start Search';
@@ -897,7 +1016,7 @@ function loadExistingResults() {
 function clearValidationErrors() {
     document.querySelectorAll('.validation-msg').forEach(el => {
         el.classList.add('hidden');
-        el.innerHTML = '';
+        el.textContent = '';
     });
     // Remove red borders
     ['search-keyword', 'search-dir-input'].forEach(id => {
@@ -923,15 +1042,18 @@ function showValidationError(elementId, message) {
     }
 
     // Show inline message below the relevant field
-    const errorId = elementId + '-error';
+    // 'search-dir-input' -> 'search-dir-error'; 'search-keyword' -> 'search-keyword-error'
+    const errorId = elementId.replace(/-input$/, '') + '-error';
     const errorEl = document.getElementById(errorId);
     if (errorEl) {
         errorEl.innerHTML = `
             <svg class="w-3.5 h-3.5 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/>
             </svg>
-            <span>${message}</span>
         `;
+        const msgSpan = document.createElement('span');
+        msgSpan.textContent = message;
+        errorEl.appendChild(msgSpan);
         errorEl.classList.remove('hidden');
         // Re-trigger animation
         errorEl.style.animation = 'none';
@@ -941,7 +1063,7 @@ function showValidationError(elementId, message) {
         // Auto-dismiss after 4 seconds
         setTimeout(() => {
             errorEl.classList.add('hidden');
-            errorEl.innerHTML = '';
+            errorEl.textContent = '';
         }, 4000);
     }
 
@@ -1024,19 +1146,56 @@ function addSearchResult(data) {
     const emptyRow = document.getElementById('search-empty-row');
     if (emptyRow) emptyRow.remove();
 
-    // Simplified row: PDF name, page, matched context with surrounding text
-    const contextParts = [];
-    if (data.prev_sentence) contextParts.push('<span class="text-gray-400">' + escapeHtml(truncate(data.prev_sentence, 60)) + '</span> ');
-    contextParts.push('<mark class="search-highlight">' + escapeHtml(data.matched_sentence) + '</mark>');
-    if (data.next_sentence) contextParts.push(' <span class="text-gray-400">' + escapeHtml(truncate(data.next_sentence, 60)) + '</span>');
-
+    // Simplified row: PDF name, page, matched context with surrounding text.
+    // All values come from PDF files: build with DOM APIs / textContent only.
     const row = document.createElement('tr');
-    row.innerHTML = `
-        <td class="text-xs font-medium" title="${escapeHtml(data.filename)}">${escapeHtml(truncate(data.filename, 40))}</td>
-        <td class="text-center text-xs">${data.page}</td>
-        <td class="text-xs leading-relaxed">${contextParts.join('')}</td>
-    `;
+
+    const nameTd = document.createElement('td');
+    nameTd.className = 'text-xs font-medium';
+    nameTd.title = data.filename || '';
+    nameTd.textContent = truncate(data.filename, 40);
+
+    const pageTd = document.createElement('td');
+    pageTd.className = 'text-center text-xs';
+    pageTd.textContent = data.page;
+
+    const ctxTd = document.createElement('td');
+    ctxTd.className = 'text-xs leading-relaxed';
+    if (data.prev_sentence) {
+        const prev = document.createElement('span');
+        prev.className = 'text-gray-400';
+        prev.textContent = truncate(data.prev_sentence, 60);
+        ctxTd.append(prev, ' ');
+    }
+    const mark = document.createElement('mark');
+    mark.className = 'search-highlight';
+    mark.textContent = data.matched_sentence || '';
+    ctxTd.appendChild(mark);
+    if (data.next_sentence) {
+        const next = document.createElement('span');
+        next.className = 'text-gray-400';
+        next.textContent = truncate(data.next_sentence, 60);
+        ctxTd.append(' ', next);
+    }
+
+    row.append(nameTd, pageTd, ctxTd);
     tbody.appendChild(row);
+}
+
+// "Clear" button: clears the page AND the server-side results so they do not
+// come back after a reload.
+function clearSearchResultsFromUser() {
+    clearSearchResults();
+    fetch('/api/clear_search_results', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({})
+    })
+        .then(r => r.json())
+        .then(data => {
+            if (!data.success) appendLog(data.message || 'Could not clear server-side results.');
+        })
+        .catch(() => appendLog('Could not clear server-side results.'));
 }
 
 function clearSearchResults() {
@@ -1130,12 +1289,13 @@ function closeConfirmSearchModal() {
 }
 
 function confirmNewSearch() {
+    // Take the params BEFORE closing the modal (closing resets them)
+    const params = pendingSearchParams;
     closeConfirmSearchModal();
-    if (pendingSearchParams) {
+    if (params) {
         clearSearchResults();
-        socket.emit('start_search', pendingSearchParams);
-        document.getElementById('export-filename').value = pendingSearchParams.keyword.replace(/\s+/g, '_');
-        pendingSearchParams = null;
+        socket.emit('start_search', params);
+        document.getElementById('export-filename').value = params.keyword.replace(/\s+/g, '_');
     }
 }
 
@@ -1210,11 +1370,15 @@ function hideExportLoading() {
 
 // ─── Utility Functions ──────────────────────────────────────────────────────
 
-function escapeHtml(str) {
-    if (!str) return '';
-    const div = document.createElement('div');
-    div.textContent = str;
-    return div.innerHTML;
+// Single HTML escaper (also escapes quotes so it is safe in attributes)
+function escapeHtml(value) {
+    if (value === null || value === undefined || value === '') return '';
+    return String(value)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
 }
 
 function truncate(str, maxLen) {
@@ -1350,6 +1514,16 @@ function hideGeminiActiveQuery() {
     if (el) el.classList.add('hidden');
 }
 
+// Authors may be plain strings or {family, given} objects
+function formatAuthor(a) {
+    if (a === null || a === undefined) return '';
+    if (typeof a === 'string') return a;
+    if (typeof a === 'object') {
+        return [a.given, a.family].filter(Boolean).join(' ') || a.name || '';
+    }
+    return String(a);
+}
+
 function addGeminiResult(data) {
     const results = document.getElementById('gemini-results');
     if (!results) return;
@@ -1362,7 +1536,8 @@ function addGeminiResult(data) {
     item.style.animation = 'fadeInScale 0.3s ease-out forwards';
 
     if (data.status === 'success') {
-        const authors = (data.authors || []).join(', ') || 'Unknown';
+        const authors = (Array.isArray(data.authors) ? data.authors : [])
+            .map(formatAuthor).filter(Boolean).join(', ') || 'Unknown';
         const year = data.year || '?';
         const titleText = data.title || 'Title not found';
 
@@ -1392,13 +1567,6 @@ function addGeminiResult(data) {
 
     results.appendChild(item);
     results.scrollTop = results.scrollHeight;
-}
-
-function escapeHtml(text) {
-    if (!text) return '';
-    const div = document.createElement('div');
-    div.textContent = text;
-    return div.innerHTML;
 }
 
 // Socket listener for Gemini status events

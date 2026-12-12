@@ -2,13 +2,13 @@
 chcp 65001 >nul
 
 :: ============================================================================
-:: LitOrganizer v2.0.0 - Windows Launcher
+:: LitOrganizer v2.1.0 - Windows Launcher
 :: ============================================================================
 
 title LitOrganizer
 
 echo.
-echo   LitOrganizer v2.0.0
+echo   LitOrganizer v2.1.0
 echo   Organize your academic literature efficiently
 echo   ─────────────────────────────
 echo.
@@ -87,23 +87,34 @@ echo.
 :install_deps
 echo [3/4] Checking dependencies...
 
-:: Update pip silently
-echo   Updating pip...
-python -m pip install --upgrade pip >nul 2>&1
+set "REQ_HASH_FILE=.venv\.requirements.sha256"
+set "CURRENT_HASH="
+set "STORED_HASH="
 
-:: Check if core packages exist
-python -c "import flask; import fitz; import pdfplumber" >nul 2>&1
+:: Hash of requirements.txt; dependencies are (re)installed only when it changed
+:: (or is missing) or when an import check of the runtime modules fails.
+for /f "skip=1 tokens=* delims=" %%H in ('certutil -hashfile requirements.txt SHA256 2^>nul') do (
+    if not defined CURRENT_HASH set "CURRENT_HASH=%%H"
+)
+set "CURRENT_HASH=%CURRENT_HASH: =%"
+if exist "%REQ_HASH_FILE%" set /p STORED_HASH=<"%REQ_HASH_FILE%"
+
+if not "%CURRENT_HASH%"=="%STORED_HASH%" goto :do_install
+
+python -c "import flask, flask_socketio, fitz, pdfplumber, requests, PIL, pandas, openpyxl, docx, pytesseract, pdf2image" >nul 2>&1
 if %errorlevel% equ 0 (
     echo   [OK] All dependencies already installed
     goto :launch
 )
 
-:: Install dependencies
+:do_install
 echo   Installing packages (first run may take a few minutes)...
 echo.
 
+set REQ_OK=1
 pip install -r requirements.txt
 if %errorlevel% neq 0 (
+    set REQ_OK=0
     echo.
     echo   [WARN] requirements.txt install had issues, trying explicit packages...
     pip install Flask flask-socketio PyMuPDF pdfplumber pdf2image pytesseract Pillow python-docx pandas openpyxl requests python-dateutil tqdm
@@ -120,6 +131,7 @@ if %errorlevel% neq 0 (
     exit /b 1
 )
 
+if "%REQ_OK%"=="1" if defined CURRENT_HASH echo %CURRENT_HASH%>"%REQ_HASH_FILE%"
 echo   [OK] Dependencies installed successfully
 echo.
 

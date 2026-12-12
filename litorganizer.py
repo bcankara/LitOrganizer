@@ -3,7 +3,7 @@
 LitOrganizer: Organize your academic literature quickly and efficiently
 
 This tool helps rename academic PDF files using citation information from DOI metadata.
-It extracts DOI from PDFs, queries multiple academic APIs (OpenAlex, Crossref, DataCite, Europe PMC, Semantic Scholar, Scopus, Unpaywall), and renames files using APA7 citation format. When DOI extraction fails, Google Gemini Flash 2.0 is used as an AI-powered fallback.
+It extracts DOI from PDFs, queries multiple academic APIs (OpenAlex, Crossref, DataCite, Europe PMC, Semantic Scholar, Scopus, Unpaywall), and renames files using APA7 citation format. When DOI extraction fails, a selectable Google Gemini model (Settings) is used as an AI-powered fallback.
 """
 
 import argparse
@@ -11,10 +11,10 @@ import logging
 import sys
 from pathlib import Path
 
+from modules import __version__  # single version source
 from modules.core.pdf_renamer import PDFProcessor
 from modules.utils.logging_config import setup_logger
 
-__version__ = '2.0.0'
 
 
 def process_command_line():
@@ -31,8 +31,14 @@ def process_command_line():
     
     parser.add_argument(
         '-d', '--directory',
-        default='pdf',
-        help='Directory containing PDF files (default: pdf/) - Only used in command-line mode'
+        default=None,
+        help='Directory containing PDF files (default: pdf/) - selects command-line mode'
+    )
+
+    parser.add_argument(
+        '--cli',
+        action='store_true',
+        help='Force command-line (batch) mode instead of the web interface'
     )
     
     parser.add_argument(
@@ -81,6 +87,33 @@ def process_command_line():
     return parser.parse_args()
 
 
+def select_mode(args) -> str:
+    """
+    Decide between web and command-line mode (pure function).
+
+    The web interface is the default. Command-line (batch) mode is used only
+    when the user passes a CLI-only action: -d/--directory, --create-references,
+    --no-backups, --use-ocr or --cli. --web always wins. --port and -v alone
+    keep the web interface.
+
+    Args:
+        args: Parsed argparse.Namespace
+
+    Returns:
+        'web' or 'cli'
+    """
+    if getattr(args, 'web', False):
+        return 'web'
+    cli_actions = (
+        getattr(args, 'cli', False),
+        getattr(args, 'directory', None) is not None,
+        getattr(args, 'create_references', False),
+        getattr(args, 'no_backups', False),
+        getattr(args, 'use_ocr', False),
+    )
+    return 'cli' if any(cli_actions) else 'web'
+
+
 def main():
     """
     Main entry point for the application.
@@ -94,21 +127,25 @@ def main():
     logger.debug(f"LitOrganizer v{__version__} starting...")
     
     # Determine mode
-    if len(sys.argv) <= 1 or args.web:
+    if select_mode(args) == 'web':
         # Default: Web interface mode
         from modules.web.app import launch_web
         launch_web(logger, port=args.port)
     else:
         # Command line mode
         try:
+            from modules.utils.pdf_metadata_extractor import load_api_config
+            api_config = load_api_config()
+
             processor = PDFProcessor(
-                directory=args.directory,
+                directory=args.directory or 'pdf',
                 use_ocr=args.use_ocr,
                 create_references=args.create_references,
                 create_backups=not args.no_backups,
                 move_problematic=True,  # Always move problematic files
                 auto_analyze=False,  # Fixed to False - DOI only mode
-                logger=logger
+                logger=logger,
+                api_config=api_config,
             )
             
             # Process files

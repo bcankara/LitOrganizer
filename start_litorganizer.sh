@@ -1,7 +1,7 @@
 #!/bin/bash
 
 # ============================================================================
-# LitOrganizer v2.0.0 - macOS/Linux Launcher
+# LitOrganizer v2.1.0 - macOS/Linux Launcher
 # ============================================================================
 
 # Colors
@@ -12,7 +12,7 @@ DIM='\033[2m'
 NC='\033[0m'
 
 echo ""
-echo "  LitOrganizer v2.0.0"
+echo "  LitOrganizer v2.1.0"
 echo "  Organize your academic literature efficiently"
 echo -e "  ${DIM}─────────────────────────────${NC}"
 echo ""
@@ -105,35 +105,52 @@ echo ""
 # ============================================================================
 echo -e "${BLUE}[3/4]${NC} Checking dependencies..."
 
-# Update pip silently
-echo "  Updating pip..."
-python -m pip install --upgrade pip >/dev/null 2>&1
+# Hash of requirements.txt; dependencies are (re)installed only when it changed
+# (or is missing) or when an import check of the runtime modules fails.
+REQ_HASH_FILE=".venv/.requirements.sha256"
+if command -v sha256sum >/dev/null 2>&1; then
+    CURRENT_HASH="$(sha256sum requirements.txt | cut -d' ' -f1)"
+else
+    CURRENT_HASH="$(shasum -a 256 requirements.txt | cut -d' ' -f1)"
+fi
+STORED_HASH=""
+[ -f "$REQ_HASH_FILE" ] && STORED_HASH="$(cat "$REQ_HASH_FILE")"
 
-# Check if core packages exist
-python -c "import flask; import fitz; import pdfplumber" >/dev/null 2>&1
-if [ $? -eq 0 ]; then
+IMPORT_CHECK="import flask, flask_socketio, fitz, pdfplumber, requests, PIL, pandas, openpyxl, docx, pytesseract, pdf2image"
+NEED_INSTALL=0
+if [ "$CURRENT_HASH" != "$STORED_HASH" ]; then
+    NEED_INSTALL=1
+elif ! python -c "$IMPORT_CHECK" >/dev/null 2>&1; then
+    NEED_INSTALL=1
+fi
+
+if [ "$NEED_INSTALL" -eq 0 ]; then
     echo -e "  ${GREEN}[OK]${NC} All dependencies already installed"
 else
-    # Install dependencies
     echo "  Installing packages (first run may take a few minutes)..."
     echo ""
-    
-    pip install -r requirements.txt
-    if [ $? -ne 0 ]; then
+
+    REQ_OK=1
+    if ! pip install -r requirements.txt; then
+        REQ_OK=0
         echo ""
         echo -e "  ${RED}[WARN]${NC} requirements.txt install had issues, trying explicit packages..."
         pip install Flask flask-socketio PyMuPDF pdfplumber pdf2image pytesseract Pillow python-docx pandas openpyxl requests python-dateutil tqdm
     fi
-    
+
     # Verify installation
     echo ""
-    python -c "import flask; import fitz; import pdfplumber" >/dev/null 2>&1
-    if [ $? -ne 0 ]; then
+    if ! python -c "import flask; import fitz; import pdfplumber" >/dev/null 2>&1; then
         echo -e "  ${RED}[ERROR]${NC} Core dependencies could not be installed!"
         echo "  Please check the error messages above."
         exit 1
     fi
-    
+
+    # Only remember the requirements hash when the full install succeeded,
+    # so a failed upgrade is retried on the next launch.
+    if [ "$REQ_OK" -eq 1 ]; then
+        echo "$CURRENT_HASH" > "$REQ_HASH_FILE"
+    fi
     echo -e "  ${GREEN}[OK]${NC} Dependencies installed successfully"
 fi
 

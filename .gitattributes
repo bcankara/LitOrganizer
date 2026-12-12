@@ -1,6 +1,8 @@
 # Ensure shell scripts and Docker files always use LF line endings
 # so images built on Windows work identically to Linux/macOS.
 *.sh              text eol=lf
+*.command         text eol=lf
+*.bat             text eol=crlf
 docker-entrypoint.sh text eol=lf
 Dockerfile        text eol=lf
 .dockerignore     text eol=lf

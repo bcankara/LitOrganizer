@@ -9,7 +9,7 @@
     <!-- Tailwind CSS -->
     <script src="https://cdn.tailwindcss.com"></script>
     <script>
-        tailwind.config = {
+        if (typeof tailwind !== 'undefined') tailwind.config = {
             theme: {
                 extend: {
                     colors: {
@@ -24,9 +24,9 @@
                         danger: '#DC2626',
                     },
                     fontFamily: {
-                        display: ['Playfair Display', 'Georgia', 'serif'],
-                        body: ['Source Sans 3', 'sans-serif'],
-                        mono: ['JetBrains Mono', 'monospace'],
+                        display: ['Playfair Display', 'Georgia', 'Times New Roman', 'serif'],
+                        body: ['Source Sans 3', 'system-ui', '-apple-system', 'Segoe UI', 'Roboto', 'Helvetica Neue', 'Arial', 'sans-serif'],
+                        mono: ['JetBrains Mono', 'ui-monospace', 'SFMono-Regular', 'Menlo', 'Consolas', 'monospace'],
                     },
                 }
             }
@@ -355,7 +355,7 @@
     </div>
 
     <!-- Custom JS -->
-    <script src="{{ url_for('static', filename='js/app.js') }}?v=4"></script>
+    <script src="{{ url_for('static', filename='js/app.js') }}?v=5"></script>
     {% block scripts %}{% endblock %}
 </body>
 

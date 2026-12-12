@@ -64,11 +64,7 @@
                     <span class="metric-value">{{ stats.speed }} files/s</span>
                 </div>
                 <div class="metric-row">
-                    <span class="metric-label">Est. Memory Usage</span>
-                    <span class="metric-value">{{ stats.estimated_memory }} MB</span>
-                </div>
-                <div class="metric-row">
-                    <span class="metric-label">Est. Time Saved</span>
+                    <span class="metric-label">Est. Time Saved (assumes 30 s/file by hand)</span>
                     <span class="metric-value text-success font-semibold">{{ stats.time_saved }} min</span>
                 </div>
             </div>
@@ -81,32 +77,29 @@
                 Accuracy
             </h2>
             <div class="space-y-4">
+                {% if stats.doi_rename_rate is not none %}
                 <div>
                     <div class="flex justify-between text-sm mb-1">
-                        <span>DOI Detection Rate</span>
-                        <span class="font-mono">{{ stats.doi_detection }}%</span>
+                        <span>Renamed via DOI</span>
+                        <span class="font-mono">{{ stats.doi_rename_rate }}%</span>
                     </div>
                     <div class="progress-bar-track h-2">
-                        <div class="progress-bar-fill" style="width: {{ stats.doi_detection }}%"></div>
+                        <div class="progress-bar-fill" style="width: {{ stats.doi_rename_rate }}%"></div>
                     </div>
                 </div>
                 <div>
                     <div class="flex justify-between text-sm mb-1">
-                        <span>Metadata Quality</span>
-                        <span class="font-mono">{{ stats.metadata_quality }}%</span>
+                        <span>Renamed via fallback (title search / Gemini)</span>
+                        <span class="font-mono">{{ stats.fallback_rename_rate }}%</span>
                     </div>
                     <div class="progress-bar-track h-2">
-                        <div class="progress-bar-fill" style="width: {{ stats.metadata_quality }}%"></div>
+                        <div class="progress-bar-fill" style="width: {{ stats.fallback_rename_rate }}%"></div>
                     </div>
                 </div>
-                <div>
-                    <div class="flex justify-between text-sm mb-1">
-                        <span>Categorization Quality</span>
-                        <span class="font-mono">{{ stats.categorization_quality }}%</span>
-                    </div>
-                    <div class="progress-bar-track h-2">
-                        <div class="progress-bar-fill" style="width: {{ stats.categorization_quality }}%"></div>
-                    </div>
+                {% endif %}
+                <div class="flex justify-between text-sm mb-1">
+                    <span>Files sorted into category folders</span>
+                    <span class="font-mono">{{ stats.categorized_file_count or 0 }}</span>
                 </div>
             </div>
         </div>
@@ -147,7 +140,7 @@
                     <span class="text-sm">{{ label }}</span>
                     <span class="text-sm font-mono text-danger">
                         {{ count }}
-                        ({{ ((count / stats.problematic) * 100) | round(1) if stats.problematic > 0 else 0 }}%)
+                        ({{ ((count / (stats.errors.values() | sum)) * 100) | round(1) }}%)
                     </span>
                 </div>
                 {% endfor %}
