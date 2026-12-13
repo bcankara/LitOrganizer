@@ -1,5 +1,5 @@
 """A DOI misread from interleaved lines must not name a file after the wrong record."""
-import fitz
+import pymupdf
 import pdfplumber
 import pytest
 
@@ -15,7 +15,7 @@ BODY = ("This research explores the effect of perceived utilitarian and hedonic 
 
 def make_pdf(path, footer_gap=1.2):
     """First page with a title, a body and a footer whose two lines nearly overlap."""
-    doc = fitz.open()
+    doc = pymupdf.open()
     page = doc.new_page()
     page.insert_text((72, 80), TITLE[:40], fontsize=13)
     page.insert_text((72, 98), TITLE[40:], fontsize=13)
@@ -230,11 +230,11 @@ def test_reconcile_ignores_word_glued_to_doi_by_pymupdf():
 
 
 def test_extract_doi_ignores_word_glued_by_pymupdf(tmp_path):
-    doc = fitz.open()
+    doc = pymupdf.open()
     page = doc.new_page()
     label = "DOI: 10.1016/j.x.2020.01.001"
     page.insert_text((50, 100), label, fontsize=9)
-    width = fitz.get_text_length(label, fontsize=9)
+    width = pymupdf.get_text_length(label, fontsize=9)
     page.insert_text((50 + width, 106), "Received 5 May 2020", fontsize=9)
     pdf = tmp_path / "glued.pdf"
     doc.save(str(pdf))
@@ -262,9 +262,9 @@ def test_title_in_text_cannot_judge_short_title():
 
 
 def test_metadata_found_through_authors_when_title_is_translated(tmp_path):
-    doc = fitz.open()
+    doc = pymupdf.open()
     page = doc.new_page()
-    page.insert_textbox(fitz.Rect(72, 72, 540, 700),
+    page.insert_textbox(pymupdf.Rect(72, 72, 540, 700),
                         "Über die Wirkung von Stickstoffdüngung auf den Ertrag von Winterweizen\n"
                         "Hans Müller und Peter Schmidt\nInstitut für Pflanzenbau, Universität Göttingen\n"
                         + "Zusammenfassung: In einem dreijährigen Feldversuch wurde der Einfluss steigender "

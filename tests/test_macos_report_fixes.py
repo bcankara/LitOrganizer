@@ -68,8 +68,8 @@ def test_scanned_pdf_reaches_ocr_even_without_packages(monkeypatch, tmp_path):
     calls = []
     monkeypatch.setattr(extractor, 'OCR_AVAILABLE', False)
     monkeypatch.setattr(extractor, 'extract_doi_with_ocr', lambda p: calls.append(p) or None)
-    import fitz
-    doc = fitz.open()
+    import pymupdf
+    doc = pymupdf.open()
     doc.new_page()
     pdf = tmp_path / 'scan.pdf'
     doc.save(str(pdf))

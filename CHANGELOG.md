@@ -1,5 +1,10 @@
 # Changelog
 
+## v2.1.3
+
+### Fixed
+- PyMuPDF is imported as `pymupdf` instead of the old `fitz` name. PyMuPDF 2.x prints a deprecation warning for `fitz` and will remove that name; LitOrganizer now works without the warning on PyMuPDF 1.25 and 2.x.
+
 ## v2.1.2
 
 Fix for misread DOIs that named files after the wrong record.

@@ -459,14 +459,14 @@ def pymupdf_page_texts(pdf_path: Union[str, Path], max_pages: int) -> List[str]:
     """Text of the first ``max_pages`` pages read with PyMuPDF; [] when PyMuPDF cannot read the file."""
     logger = logging.getLogger('litorganizer.parsers')
     try:
-        import fitz  # PyMuPDF
+        import pymupdf  # PyMuPDF
     except Exception as e:
         logger.debug(f"PyMuPDF not available: {e}")
         return []
     texts: List[str] = []
     try:
         with PYMUPDF_LOCK:
-            with fitz.open(str(pdf_path)) as doc:
+            with pymupdf.open(str(pdf_path)) as doc:
                 for i in range(min(max_pages, doc.page_count)):
                     try:
                         texts.append(doc[i].get_text() or "")

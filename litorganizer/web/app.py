@@ -1055,7 +1055,7 @@ def create_app() -> tuple:
             fitz_lock = PYMUPDF_LOCK  # PyMuPDF is not thread-safe; shared with PDF processing
             
             try:
-                import fitz  # PyMuPDF (inside try so a failed import resets the flag)
+                import pymupdf  # PyMuPDF (inside try so a failed import resets the flag)
                 
                 pdf_files = find_pdfs_recursive(dir_path)
                 total = len(pdf_files)
@@ -1092,7 +1092,7 @@ def create_app() -> tuple:
                         
                         # Extract text (PyMuPDF access is serialized)
                         with fitz_lock:
-                            with fitz.open(str(file_path)) as doc:
+                            with pymupdf.open(str(file_path)) as doc:
                                 text_list = [page.get_text('text') for page in doc]
                         
                         for page_num, text in enumerate(text_list, start=1):
