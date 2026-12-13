@@ -25,7 +25,7 @@ from flask_socketio import SocketIO, emit
 
 from litorganizer.core.pdf_renamer import PDFProcessor
 from litorganizer.utils.file_utils import ensure_dir, get_version
-from litorganizer.utils.pdf_metadata_extractor import load_api_config, extract_doi, deep_merge
+from litorganizer.utils.pdf_metadata_extractor import load_api_config, extract_doi, deep_merge, PYMUPDF_LOCK
 from litorganizer.web.security import HostGuardMiddleware
 from litorganizer.utils.paths import app_home, logs_dir, is_source_checkout, PACKAGE_PARENT
 
@@ -75,6 +75,7 @@ _FORMULA_PREFIXES = ('=', '+', '-', '@', '\t', '\r')
 OUTCOME_ERROR_LABELS = {
     'unnamed_missing_doi': 'Missing DOI',
     'unnamed_insufficient': 'Insufficient Metadata',
+    'unnamed_title_mismatch': 'DOI Title Mismatch',
     'error_pdf_read': 'PDF Read Error',
     'error_encrypted': 'PDF Encrypted',
     'error_other': 'Other Error',
@@ -1051,7 +1052,7 @@ def create_app() -> tuple:
             
             counters = {'found': 0, 'processed': 0}
             results_lock = threading.Lock()
-            fitz_lock = threading.Lock()  # PyMuPDF is not thread-safe
+            fitz_lock = PYMUPDF_LOCK  # PyMuPDF is not thread-safe; shared with PDF processing
             
             try:
                 import fitz  # PyMuPDF (inside try so a failed import resets the flag)

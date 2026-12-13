@@ -1,7 +1,7 @@
 #!/bin/bash
 
 # ============================================================================
-# LitOrganizer v2.1.1 - macOS/Linux Launcher
+# LitOrganizer v2.1.2 - macOS/Linux Launcher
 # ============================================================================
 
 # Colors
@@ -12,7 +12,7 @@ DIM='\033[2m'
 NC='\033[0m'
 
 echo ""
-echo "  LitOrganizer v2.1.1"
+echo "  LitOrganizer v2.1.2"
 echo "  Organize your academic literature efficiently"
 echo -e "  ${DIM}─────────────────────────────${NC}"
 echo ""

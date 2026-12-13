@@ -1,5 +1,17 @@
 # Changelog
 
+## v2.1.2
+
+Fix for misread DOIs that named files after the wrong record.
+
+### Fixed
+- **Misread DOI named a file after the wrong record.** When two lines of a PDF footer sit very close together (for example "DOI 10.1108/IMDS-..." and "p-ISSN: ..."), pdfplumber can mix their letters and cut the DOI short (`10.1108/im`). That DOI belongs to the journal itself, so the file was named "(Unknown, 2023) - Industrial Management". The DOI is now also read with PyMuPDF, which keeps the lines apart:
+  - when one reading is the start of the other, the longer one is used;
+  - when pdfplumber's DOI is not in PyMuPDF's text at all, PyMuPDF's is used;
+  - an extension made only of letters is ignored, since PyMuPDF can glue the next word to a DOI.
+- Crossref records of a whole journal, volume, issue or series, and OpenAlex `paratext` records without authors, are no longer accepted as an article's metadata.
+- Before a file is renamed by its DOI, the metadata must match the PDF: the title (at least 70% of its significant words, tolerating spelling variants and missing ligature text) or the family name of one of the first three authors must appear in the first three pages. If neither does, the DOI is not used: the file goes to the content-based fallback and then to Unnamed Article (`DOI Title Mismatch` in the statistics). The check is skipped when it cannot judge: scans and other PDFs with little text (download stamps such as "Downloaded from ..." do not count), text mostly in another script than the title, and titles with fewer than three significant words. Through the authors, papers whose registry title is a translation of the printed one are still accepted.
+
 ## v2.1.1
 
 Fixes from a macOS test of 2.1.0.

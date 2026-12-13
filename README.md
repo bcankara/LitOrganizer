@@ -8,7 +8,7 @@
 
   <br>
 
-  [![Version](https://img.shields.io/badge/Version-2.1.1-0969da?style=for-the-badge)](https://github.com/bcankara/LitOrganizer/releases)
+  [![Version](https://img.shields.io/badge/Version-2.1.2-0969da?style=for-the-badge)](https://github.com/bcankara/LitOrganizer/releases)
   [![Python](https://img.shields.io/badge/Python-3.10+-3776ab?style=for-the-badge&logo=python&logoColor=white)](https://www.python.org)
   [![License: MIT](https://img.shields.io/badge/License-MIT-97ca00?style=for-the-badge)](https://opensource.org/licenses/MIT)
   [![Platform](https://img.shields.io/badge/Platform-Win%20%7C%20Mac%20%7C%20Linux-555?style=for-the-badge)]()
@@ -467,7 +467,7 @@ ER  -
 
 ## 📋 Changelog
 
-The latest release is **v2.1.1**; see [CHANGELOG.md](https://github.com/bcankara/LitOrganizer/blob/main/CHANGELOG.md) for details.
+The latest release is **v2.1.2**; see [CHANGELOG.md](https://github.com/bcankara/LitOrganizer/blob/main/CHANGELOG.md) for details.
 
 <details>
 <summary><b>v2.0.0 — AI-Powered Web Application</b></summary>

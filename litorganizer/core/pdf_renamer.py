@@ -23,6 +23,7 @@ from litorganizer.utils.pdf_metadata_extractor import (
     get_metadata_from_multiple_sources,
     has_sufficient_metadata,
     search_crossref_by_title,
+    metadata_found_in_pdf,
     first_author_family,
     author_display,
     normalize_authors,
@@ -33,7 +34,7 @@ from litorganizer.utils.reference_formatter import create_apa7_citation, create_
 # Outcome counters (contract C3)
 OUTCOME_KEYS = (
     'renamed_doi', 'renamed_fallback_api', 'renamed_fallback_ai',
-    'unnamed_missing_doi', 'unnamed_insufficient',
+    'unnamed_missing_doi', 'unnamed_insufficient', 'unnamed_title_mismatch',
     'skipped_network', 'skipped_backup_failure', 'skipped_move_failure', 'skipped_stopped',
     'error_pdf_read', 'error_encrypted', 'error_other',
 )
@@ -416,14 +417,23 @@ class PDFProcessor:
                 return
 
             if metadata and has_sufficient_metadata(metadata):
-                source = metadata.get('source', 'Unknown API')
-                logger.debug(f"Sufficient metadata found for {filename} via {source}")
-                self._name_from_metadata(file_path, metadata, doi, ctx)
-                return
-
-            logger.warning(f"Insufficient or no metadata found for DOI: {doi}. Attempting content-based fallback...")
-            unnamed_outcome = 'unnamed_insufficient'
-            unnamed_tag = "Insufficient_Metadata"
+                # A misread DOI can resolve to another work: its title or authors must be in the PDF
+                title_match = metadata_found_in_pdf(file_path, metadata)
+                if title_match is not False:
+                    source = metadata.get('source', 'Unknown API')
+                    logger.debug(f"Sufficient metadata found for {filename} via {source}")
+                    self._name_from_metadata(file_path, metadata, doi, ctx)
+                    return
+                logger.warning(f"Neither the title ('{str(metadata.get('title'))[:80]}') nor the authors "
+                               f"of DOI {doi} appear in the first pages of {filename}. The DOI was probably "
+                               f"misread; not using it. Attempting content-based fallback...")
+                unnamed_outcome = 'unnamed_title_mismatch'
+                unnamed_tag = "DOI_Title_Mismatch"
+                doi = None
+            else:
+                logger.warning(f"Insufficient or no metadata found for DOI: {doi}. Attempting content-based fallback...")
+                unnamed_outcome = 'unnamed_insufficient'
+                unnamed_tag = "Insufficient_Metadata"
 
         # Content-based fallback (Gemini + Crossref title search)
         fallback_result = self._process_doi_fallback(file_path, ctx, known_doi=doi or '')

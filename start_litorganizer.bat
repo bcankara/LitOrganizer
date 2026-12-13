@@ -2,13 +2,13 @@
 chcp 65001 >nul
 
 :: ============================================================================
-:: LitOrganizer v2.1.1 - Windows Launcher
+:: LitOrganizer v2.1.2 - Windows Launcher
 :: ============================================================================
 
 title LitOrganizer
 
 echo.
-echo   LitOrganizer v2.1.1
+echo   LitOrganizer v2.1.2
 echo   Organize your academic literature efficiently
 echo   ─────────────────────────────
 echo.

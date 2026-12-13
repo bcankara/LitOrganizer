@@ -10,6 +10,7 @@ are ``{"family", "given"}`` dictionaries, ``subjects`` is a list and
 ``category`` aliases ``subjects[0]``.
 """
 
+import html
 import re
 import shutil
 import json
@@ -17,6 +18,7 @@ import logging
 import threading
 import time
 import unicodedata
+from difflib import SequenceMatcher
 from pathlib import Path
 from typing import Dict, List, Optional, Union, Any, Iterable
 from urllib.parse import quote
@@ -375,11 +377,32 @@ def load_api_config(config_dir: Optional[Union[str, Path]] = None) -> Dict[str, 
 # DOI extraction
 # ---------------------------------------------------------------------------
 
+# Pages searched for a DOI
+_DOI_PAGES = 5
+
 _DOI_CORE = r'10\.[0-9]{4,}(?:\.[0-9]+)*/[a-zA-Z0-9._()\-+/]+'
 # Labelled forms: "doi.org/10.x/y", "https://dx.doi.org/10.x/y", "DOI: 10.x/y"
 _LABELLED_DOI_RE = re.compile(r'(?:doi\.org/+|\bdoi\s*[:=]?\s*)(' + _DOI_CORE + ')', re.IGNORECASE)
 # Bare forms: "10.x/y" not glued to a preceding alphanumeric character
 _BARE_DOI_RE = re.compile(r'(?<![a-zA-Z0-9])(' + _DOI_CORE + ')')
+
+
+def dois_in_text(text: str) -> List[str]:
+    """
+    All DOIs in a text, best first and without duplicates.
+
+    Labelled DOIs ("DOI:", "doi.org/") come before bare ones; within each
+    group the earliest position comes first. Results are normalized.
+    """
+    found: List[str] = []
+    if not text:
+        return found
+    for regex in (_LABELLED_DOI_RE, _BARE_DOI_RE):
+        for match in regex.finditer(text):  # earliest first
+            doi = normalize_doi(match.group(1))
+            if doi and doi not in found:
+                found.append(doi)
+    return found
 
 
 def find_doi_in_pages(pages_text: Iterable[str]) -> Optional[str]:
@@ -391,14 +414,205 @@ def find_doi_in_pages(pages_text: Iterable[str]) -> Optional[str]:
     wins. The result is normalized.
     """
     for text in pages_text:
-        if not text:
-            continue
-        for regex in (_LABELLED_DOI_RE, _BARE_DOI_RE):
-            for match in regex.finditer(text):  # earliest first
-                doi = normalize_doi(match.group(1))
-                if doi:
-                    return doi
+        dois = dois_in_text(text)
+        if dois:
+            return dois[0]
     return None
+
+
+def reconcile_dois(primary: List[str], secondary: List[str]) -> Optional[str]:
+    """
+    Choose one page's DOI from two text extractions of the same page.
+
+    ``primary`` comes from pdfplumber, ``secondary`` from PyMuPDF (both as
+    returned by :func:`dois_in_text`). pdfplumber orders characters by
+    position and can interleave two lines that sit very close together
+    ("DOI 10.1108/IM" + "p-ISSN ..."), which cuts or garbles the DOI.
+    PyMuPDF follows the content stream and does not mix lines.
+
+    1. The pdfplumber DOI is kept when PyMuPDF also has it.
+    2. When it is the start of a longer PyMuPDF DOI, the longer one wins,
+       unless the extra part is only letters: PyMuPDF can glue the next word
+       to a DOI ("...001Received"), and a word is not a lost DOI tail.
+    3. When a PyMuPDF DOI is the start of it, it is kept (PyMuPDF cut it).
+    4. Otherwise the pdfplumber DOI is not confirmed and PyMuPDF's first DOI wins.
+    """
+    if not primary:
+        return secondary[0] if secondary else None
+    first = primary[0]
+    if not secondary or first in secondary:
+        return first
+    longer = [d for d in secondary if d.startswith(first)]
+    if longer:
+        best = max(longer, key=len)
+        return first if best[len(first):].isalpha() else best
+    if any(first.startswith(d) for d in secondary):
+        return first
+    return secondary[0]
+
+
+# PyMuPDF is not thread-safe: every use in the package holds this lock
+PYMUPDF_LOCK = threading.Lock()
+
+
+def pymupdf_page_texts(pdf_path: Union[str, Path], max_pages: int) -> List[str]:
+    """Text of the first ``max_pages`` pages read with PyMuPDF; [] when PyMuPDF cannot read the file."""
+    logger = logging.getLogger('litorganizer.parsers')
+    try:
+        import fitz  # PyMuPDF
+    except Exception as e:
+        logger.debug(f"PyMuPDF not available: {e}")
+        return []
+    texts: List[str] = []
+    try:
+        with PYMUPDF_LOCK:
+            with fitz.open(str(pdf_path)) as doc:
+                for i in range(min(max_pages, doc.page_count)):
+                    try:
+                        texts.append(doc[i].get_text() or "")
+                    except Exception as e:
+                        logger.debug(f"PyMuPDF could not read page {i + 1} of {Path(pdf_path).name}: {e}")
+                        texts.append("")
+    except Exception as e:
+        logger.debug(f"PyMuPDF could not open {Path(pdf_path).name}: {e}")
+        return []
+    return texts
+
+
+_HTML_TAG_RE = re.compile(r'<[^>]+>')
+_TITLE_WORD_MIN_LEN = 4
+# Below this much text the PDF cannot be used to judge the title
+_TITLE_CHECK_MIN_TEXT = 200
+# Title words to check: fewer than this and the word test cannot judge
+_TITLE_MIN_WORDS = 3
+# Share of title words that must be in the text; below it the title is not there
+_TITLE_WORD_SHARE = 0.7
+# Pages searched for the title and authors (cover or notice page + first page of the article)
+_TITLE_PAGES = 3
+# Lines added by download platforms ("Downloaded from https://...", JSTOR notices).
+# They are not the article's own text, so they do not count as text to judge by.
+_BOILERPLATE_LINE_RE = re.compile(
+    r'https?://|www\.|downloaded from|this content downloaded|terms and conditions|all use subject to',
+    re.IGNORECASE)
+# A title word also counts when a text word is this similar (behaviour/behavior,
+# "Ecient" for "Efficient" when a PDF font has no text for its "ffi" ligature)
+_TITLE_WORD_SIMILARITY = 0.8
+_TITLE_STOPWORDS = frozenset({
+    'with', 'from', 'into', 'over', 'that', 'this', 'their', 'than', 'what', 'when',
+    'which', 'while', 'about', 'among', 'between', 'through', 'under', 'upon', 'using',
+    'does', 'have', 'there', 'these', 'those', 'within', 'without', 'some', 'more',
+})
+
+
+def _compact(text: str) -> str:
+    """Folded text with everything but letters and digits removed."""
+    return re.sub(r'[\W_]+', '', _fold(text))
+
+
+def _strip_boilerplate(text: str) -> str:
+    return "\n".join(line for line in text.splitlines() if not _BOILERPLATE_LINE_RE.search(line))
+
+
+def _latin_share(text: str) -> float:
+    """Share of the letters in ``text`` that are Latin (1.0 when it has no letters)."""
+    letters = [ch for ch in text if ch.isalpha()]
+    if not letters:
+        return 1.0
+    return sum(1 for ch in letters if ch <= 'ɏ') / len(letters)
+
+
+def _title_word_found(word: str, body_words: set, body_c: str) -> bool:
+    if word in body_words or (len(word) >= 7 and word in body_c):
+        return True
+    for candidate in body_words:
+        if abs(len(candidate) - len(word)) <= 3 and candidate[:1] == word[:1]:
+            matcher = SequenceMatcher(None, word, candidate)
+            if matcher.quick_ratio() >= _TITLE_WORD_SIMILARITY and matcher.ratio() >= _TITLE_WORD_SIMILARITY:
+                return True
+    return False
+
+
+def title_in_text(title: str, text: str) -> Optional[bool]:
+    """
+    Whether a metadata title appears in the text of a PDF.
+
+    Spaces, punctuation, hyphenation and line breaks are ignored, and so are
+    download-platform lines (URLs, "Downloaded from ..."). The title counts as
+    found when the whole title, or its main part before ':' / '?', is in the
+    text, or when at least 70% of its words of four or more letters are (a
+    word also counts when a text word is very similar to it).
+
+    Returns None when the text cannot judge it: too little text or title, a
+    text mostly in another script than the title (a journal that registers
+    only an English title), or a title with too few words for the word test.
+    False therefore means clear evidence that the PDF is a different work.
+    """
+    title = html.unescape(_HTML_TAG_RE.sub(' ', title or ''))
+    text = _strip_boilerplate(text or '')
+    title_c = _compact(title)
+    body_c = _compact(text)
+    if len(title_c) < 8 or len(body_c) < _TITLE_CHECK_MIN_TEXT:
+        return None
+    if title_c in body_c:
+        return True
+    main = re.split(r'[:?!]|\s[-–—]\s', title, maxsplit=1)[0]
+    main_c = _compact(main)
+    if len(main_c) >= 15 and main_c in body_c:
+        return True
+    if _latin_share(title) >= 0.5 and _latin_share(text) < 0.5:
+        return None
+    words = {w for w in _fold(title).split()
+             if len(w) >= _TITLE_WORD_MIN_LEN and w not in _TITLE_STOPWORDS}
+    if len(words) < _TITLE_MIN_WORDS:
+        return None
+    body_words = set(_fold(text).split())
+    hits = sum(1 for w in words if _title_word_found(w, body_words, body_c))
+    return hits / len(words) >= _TITLE_WORD_SHARE
+
+
+def authors_in_text(authors: Any, text: str, max_authors: int = 3) -> bool:
+    """True when the family name of one of the first authors is a word of the text."""
+    words = set(_fold(_strip_boilerplate(text or '')).split())
+    for author in normalize_authors(authors)[:max_authors]:
+        if any(len(t) >= 3 and t in words for t in _family_tokens(author.get('family', ''))):
+            return True
+    return False
+
+
+def title_found_in_pdf(pdf_path: Union[str, Path], title: str, max_pages: int = _TITLE_PAGES) -> Optional[bool]:
+    """
+    Check that ``title`` appears in the first pages of a PDF (see :func:`title_in_text`).
+
+    Returns None when it cannot be checked (no readable text, e.g. a scan); never raises.
+    """
+    try:
+        text = "\n".join(pymupdf_page_texts(pdf_path, max_pages))
+        return title_in_text(title, text)
+    except Exception as e:
+        logging.getLogger('litorganizer.parsers').debug(f"Title check failed for {pdf_path}: {e}")
+        return None
+
+
+def metadata_found_in_pdf(pdf_path: Union[str, Path], metadata: Dict[str, Any],
+                          max_pages: int = _TITLE_PAGES) -> Optional[bool]:
+    """
+    Check that DOI metadata describes this PDF: its title or one of its first authors is in the first pages.
+
+    False only when the title is clearly absent (see :func:`title_in_text`) and none of
+    the first three authors' family names appears either; that is the sign of a misread
+    DOI that resolved to another work. A title translated by the registry, or a title
+    the PDF has as an image, is still accepted through the authors.
+    Returns None when it cannot be checked; never raises.
+    """
+    try:
+        text = "\n".join(pymupdf_page_texts(pdf_path, max_pages))
+        result = title_in_text(metadata.get('title') or '', text)
+        if result is False and authors_in_text(metadata.get('authors'), text):
+            return True
+        return result
+    except Exception as e:
+        logging.getLogger('litorganizer.parsers').debug(f"Metadata check failed for {pdf_path}: {e}")
+        return None
 
 
 def _unwrap_error(exc: BaseException) -> BaseException:
@@ -468,7 +682,7 @@ def extract_doi(pdf_path: Union[str, Path], use_ocr: bool = False) -> Optional[s
             pages_text: List[str] = []
             page_errors = 0
             page_count = len(pdf.pages)
-            for i in range(min(5, page_count)):
+            for i in range(min(_DOI_PAGES, page_count)):
                 try:
                     pages_text.append(pdf.pages[i].extract_text() or "")
                 except Exception as e:
@@ -477,15 +691,23 @@ def extract_doi(pdf_path: Union[str, Path], use_ocr: bool = False) -> Optional[s
                     page_errors += 1
                     logger.debug(f"Could not read page {i + 1} of {pdf_path.name}: {e}")
                     pages_text.append("")
-            if page_count and page_errors == min(5, page_count):
+            if page_count and page_errors == min(_DOI_PAGES, page_count):
                 raise PDFReadError(f"Cannot read any page of {pdf_path.name}")
 
-            doi = find_doi_in_pages(pages_text)
-            if doi:
-                logger.debug(f"DOI found in text: {doi}")
-                return doi
+            # Second reading of the same pages; see reconcile_dois
+            mupdf_text = pymupdf_page_texts(pdf_path, len(pages_text))
+            for i, text in enumerate(pages_text):
+                plumber_dois = dois_in_text(text)
+                mupdf_dois = dois_in_text(mupdf_text[i]) if i < len(mupdf_text) else []
+                doi = reconcile_dois(plumber_dois, mupdf_dois)
+                if doi:
+                    if plumber_dois and doi != plumber_dois[0]:
+                        logger.info(f"DOI in {pdf_path.name}: pdfplumber read '{plumber_dois[0]}', "
+                                    f"PyMuPDF read '{doi}'; using '{doi}'")
+                    logger.debug(f"DOI found in text: {doi}")
+                    return doi
 
-            if not any(t.strip() for t in pages_text) and use_ocr:
+            if not any(t.strip() for t in pages_text + mupdf_text) and use_ocr:
                 logger.debug("No text extracted, trying OCR...")
                 return extract_doi_with_ocr(pdf_path)
     except (PDFReadError, PDFEncryptedError):
@@ -614,6 +836,14 @@ def _resolve_config(config: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     return config if config is not None else load_api_config()
 
 
+# Crossref record types of a journal, series or issue rather than one work.
+# A DOI cut short by a bad text extraction can land on one (10.1108/IMDS-... -> 10.1108/im).
+CONTAINER_RECORD_TYPES = frozenset({
+    "journal", "journal-volume", "journal-issue", "book-series", "book-set",
+    "proceedings-series", "report-series",
+})
+
+
 def _crossref_year(item: Dict[str, Any]) -> str:
     for field in ("published-print", "published-online", "issued", "created"):
         parts = (item.get(field) or {}).get("date-parts")
@@ -715,7 +945,7 @@ def search_crossref_by_title(
         best, best_ratio, best_top_ratio = None, 0.0, 0.0
         for item in items:
             item_titles = item.get("title") or []
-            if not item_titles:
+            if not item_titles or item.get("type") in CONTAINER_RECORD_TYPES:
                 continue
             ratio = SequenceMatcher(None, title_lower, item_titles[0].lower()).ratio()
             best_top_ratio = max(best_top_ratio, ratio)
@@ -771,7 +1001,12 @@ def get_metadata_from_crossref(doi: str, config: Optional[Dict[str, Any]] = None
         if response.status_code != 200:
             logger.warning(f"Failed to retrieve data from Crossref. Status code: {response.status_code}")
             return None
-        metadata = _parse_crossref_item(response.json().get("message") or {}, doi, "crossref")
+        item = response.json().get("message") or {}
+        if item.get("type") in CONTAINER_RECORD_TYPES:
+            logger.warning(f"DOI {doi} is a Crossref '{item.get('type')}' record "
+                           f"('{_clean_str((item.get('title') or [''])[0])}'), not an article; ignoring it.")
+            return None
+        metadata = _parse_crossref_item(item, doi, "crossref")
         logger.debug(f"Successfully retrieved metadata from Crossref: {metadata}")
         return metadata
 
@@ -814,6 +1049,11 @@ def get_metadata_from_openalex(doi: str, config: Optional[Dict[str, Any]] = None
             return None
 
         data = response.json()
+        if (data.get("type_crossref") in CONTAINER_RECORD_TYPES
+                or (data.get("type") == "paratext" and not data.get("authorships"))):
+            logger.warning(f"DOI {doi} is an OpenAlex '{data.get('type')}' record without authors "
+                           f"('{_clean_str(data.get('title'))}'), not an article; ignoring it.")
+            return None
         metadata = _new_metadata(doi, "openalex")
         metadata["title"] = _clean_str(data.get("title"))
 
